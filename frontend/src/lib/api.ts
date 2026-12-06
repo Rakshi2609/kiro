@@ -132,8 +132,65 @@ export interface CatalogItem {
   pack_size: string;
   unit: string;
   unit_price: number;
+  cost_price?: number;
+  margin_pct?: number;
   stock_qty: number;
   aliases: string[];
+}
+
+export interface DemandStockAlert {
+  sku_code: string;
+  name: string;
+  category: string;
+  unit: string;
+  stock_qty: number;
+  unit_cost: number;
+  unit_price: number;
+  recent_buyers_count: number;
+  recent_orders_count: number;
+  recent_units_requested: number;
+  shortage_hits: number;
+  lookback_days: number;
+  severity: "critical" | "high_demand" | "low_stock";
+  suggested_reorder_qty: number;
+  estimated_reorder_cost: number;
+  owner_alert_message: string;
+}
+
+export interface PurchaseBillItem {
+  status: string;
+  raw_name: string;
+  sku_code: string | null;
+  name: string;
+  qty: number;
+  unit: string;
+  current_stock: number;
+  projected_stock: number;
+  unit_cost: number;
+  line_cost: number;
+  sell_price: number;
+  line_retail_value: number;
+  line_margin: number;
+  cost_source: string;
+  confidence: number;
+}
+
+export interface PurchaseBill {
+  id: string;
+  supplier_name: string;
+  bill_number: string;
+  bill_date: string;
+  input_format: string;
+  raw_text: string;
+  status: string;
+  items: PurchaseBillItem[];
+  estimated_cost: number;
+  estimated_retail_value: number;
+  estimated_margin: number;
+  margin_pct: number;
+  provider: string;
+  created_at: string | null;
+  committed_at: string | null;
 }
 
 export interface CustomerLedger {
@@ -240,6 +297,7 @@ export interface DailySummary {
       unit: string;
       category: string;
     }>;
+    demand_stock_alerts?: DemandStockAlert[];
     high_credit_buyers: Array<{
       id: string;
       name: string;
@@ -250,6 +308,12 @@ export interface DailySummary {
       available_credit: number;
       utilization_pct: number;
     }>;
+  };
+  purchase_bills?: {
+    count: number;
+    committed_count: number;
+    total_estimated_cost: number;
+    recent: PurchaseBill[];
   };
   eod_digest: string;
   digest_provider: string;
@@ -351,5 +415,53 @@ export async function fetchDailySummary(params?: {
     cache: "no-store",
   });
   if (!res.ok) throw new Error("Failed to load daily summary");
+  return res.json();
+}
+
+export async function fetchInventoryAlerts(lookbackDays = 7): Promise<{
+  lookback_days: number;
+  alert_count: number;
+  total_estimated_reorder_cost: number;
+  alerts: DemandStockAlert[];
+}> {
+  const res = await fetch(
+    `${BACKEND_URL}/api/v1/inventory/alerts?lookback_days=${lookbackDays}`,
+    { cache: "no-store" }
+  );
+  if (!res.ok) throw new Error("Failed to load inventory alerts");
+  return res.json();
+}
+
+export async function fetchPurchaseBills(): Promise<PurchaseBill[]> {
+  const res = await fetch(`${BACKEND_URL}/api/v1/purchase-bills`, { cache: "no-store" });
+  if (!res.ok) throw new Error("Failed to load purchase bills");
+  return res.json();
+}
+
+export async function analyzePurchaseBill(formData: FormData): Promise<PurchaseBill> {
+  const res = await fetch(`${BACKEND_URL}/api/v1/purchase-bills/analyze`, {
+    method: "POST",
+    body: formData,
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: "Bill analysis failed" }));
+    throw new Error(err.detail || "Bill analysis failed");
+  }
+  return res.json();
+}
+
+export async function confirmPurchaseBill(
+  billId: string,
+  items?: PurchaseBillItem[]
+): Promise<PurchaseBill> {
+  const res = await fetch(`${BACKEND_URL}/api/v1/purchase-bills/${billId}/confirm`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(items ? { items } : {}),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: "Bill confirmation failed" }));
+    throw new Error(err.detail || "Bill confirmation failed");
+  }
   return res.json();
 }

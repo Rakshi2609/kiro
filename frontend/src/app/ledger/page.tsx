@@ -1,33 +1,72 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Boxes, IndianRupee, Search, Users } from "lucide-react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  AlertTriangle,
+  Boxes,
+  CheckCircle2,
+  FileUp,
+  IndianRupee,
+  Receipt,
+  Search,
+  Sparkles,
+  Users,
+  X,
+} from "lucide-react";
 import { AppHeader } from "@/components/AppHeader";
 import {
+  analyzePurchaseBill,
   CatalogItem,
+  confirmPurchaseBill,
   CustomerLedger,
+  DemandStockAlert,
   fetchCatalog,
   fetchCustomers,
   fetchHealth,
+  fetchInventoryAlerts,
+  fetchPurchaseBills,
   HealthStatus,
+  PurchaseBill,
 } from "@/lib/api";
+
+const SAMPLE_BILL_TEXT = `Supplier: Metro Wholesale Distributors
+Bill No: INV-2026-4412
+10 boxes Maggi 12 wala box @ 140
+10 boxes Britannia Good Day @ 385
+25 bags Daawat Basmati 5kg`;
 
 export default function LedgerPage() {
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [catalog, setCatalog] = useState<CatalogItem[]>([]);
   const [customers, setCustomers] = useState<CustomerLedger[]>([]);
+  const [alerts, setAlerts] = useState<DemandStockAlert[]>([]);
+  const [bills, setBills] = useState<PurchaseBill[]>([]);
   const [query, setQuery] = useState("");
+
+  // Purchase Bill Upload & Cost Estimator state
+  const [supplierName, setSupplierName] = useState("");
+  const [billText, setBillText] = useState("");
+  const [billFormat, setBillFormat] = useState<"text" | "pdf" | "image">("text");
+  const [billFile, setBillFile] = useState<File | null>(null);
+  const [draftBill, setDraftBill] = useState<PurchaseBill | null>(null);
+  const [busyBill, setBusyBill] = useState(false);
+  const [billBanner, setBillBanner] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+  const fileRef = useRef<HTMLInputElement | null>(null);
 
   const loadData = useCallback(async () => {
     try {
-      const [h, cat, cust] = await Promise.all([
+      const [h, cat, cust, invAlerts, billList] = await Promise.all([
         fetchHealth(),
         fetchCatalog(),
         fetchCustomers(),
+        fetchInventoryAlerts(7).catch(() => ({ alerts: [] as DemandStockAlert[] })),
+        fetchPurchaseBills().catch(() => [] as PurchaseBill[]),
       ]);
       setHealth(h);
       setCatalog(cat);
       setCustomers(cust);
+      setAlerts(invAlerts.alerts || []);
+      setBills(billList);
     } catch {
       // ignore if backend offline
     }
@@ -36,6 +75,59 @@ export default function LedgerPage() {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  const handleAnalyzeBill = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!billText.trim() && !billFile) return;
+    setBusyBill(true);
+    setBillBanner(null);
+    try {
+      const fd = new FormData();
+      fd.append("input_format", billFile ? (billFile.name.toLowerCase().endsWith(".pdf") ? "pdf" : "image") : billFormat);
+      fd.append("text", billText);
+      fd.append("supplier_name", supplierName);
+      if (billFile) fd.append("file", billFile);
+      const analyzed = await analyzePurchaseBill(fd);
+      setDraftBill(analyzed);
+      setBillBanner({
+        type: "ok",
+        text: `Analyzed ${analyzed.items.length} line item(s) · Estimated Bill Cost ₹${analyzed.estimated_cost.toLocaleString("en-IN")} · Projected Margin ₹${analyzed.estimated_margin.toLocaleString("en-IN")} (${analyzed.margin_pct}%). Review and confirm to restock.`,
+      });
+    } catch (err: unknown) {
+      setBillBanner({
+        type: "err",
+        text: err instanceof Error ? err.message : "Failed to analyze bill",
+      });
+    } finally {
+      setBusyBill(false);
+    }
+  };
+
+  const handleConfirmBill = async () => {
+    if (!draftBill) return;
+    setBusyBill(true);
+    setBillBanner(null);
+    try {
+      const committed = await confirmPurchaseBill(draftBill.id, draftBill.items);
+      setDraftBill(committed);
+      setBillText("");
+      setSupplierName("");
+      setBillFile(null);
+      if (fileRef.current) fileRef.current.value = "";
+      await loadData();
+      setBillBanner({
+        type: "ok",
+        text: `Restocked inventory from ${committed.bill_number} (+${committed.items.reduce((acc, it) => acc + it.qty, 0)} units added).`,
+      });
+    } catch (err: unknown) {
+      setBillBanner({
+        type: "err",
+        text: err instanceof Error ? err.message : "Failed to commit bill restock",
+      });
+    } finally {
+      setBusyBill(false);
+    }
+  };
 
   const filteredCatalog = useMemo(() => {
     if (!query.trim()) return catalog;
@@ -116,6 +208,276 @@ export default function LedgerPage() {
           </div>
         </section>
 
+        {/* Owner Demand & Low-Stock Alerts (never shown to buyers) */}
+        {alerts.length > 0 && (
+          <section className="rounded-lg border border-amber-300 bg-[#fef9ee] p-4 space-y-3 text-left">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#92400e]">
+                <AlertTriangle className="h-4 w-4" /> Owner Stock & Demand Alerts (Internal Only — Hidden From Buyers)
+              </div>
+              <span className="text-[11px] font-semibold text-[#92400e]">
+                Est. Total Reorder Budget: ₹
+                {alerts
+                  .reduce((sum, a) => sum + a.estimated_reorder_cost, 0)
+                  .toLocaleString("en-IN", { maximumFractionDigits: 0 })}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2 lg:grid-cols-3">
+              {alerts.slice(0, 6).map((al) => (
+                <div
+                  key={al.sku_code}
+                  className="rounded border border-amber-200 bg-white p-3 text-xs space-y-1"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono font-bold text-zinc-900">{al.sku_code}</span>
+                    <span
+                      className={`rounded border px-1.5 py-0.5 text-[10px] font-bold uppercase ${
+                        al.severity === "critical"
+                          ? "border-red-300 bg-[#fef2f2] text-[#991b1b]"
+                          : "border-amber-300 bg-[#fef9ee] text-[#92400e]"
+                      }`}
+                    >
+                      {al.stock_qty} {al.unit} left
+                    </span>
+                  </div>
+                  <div className="text-zinc-700">{al.name}</div>
+                  <div className="text-[11px] font-medium text-zinc-600">
+                    {al.recent_buyers_count > 0
+                      ? `${al.recent_buyers_count} buyer(s) requested ${al.recent_units_requested} ${al.unit} in last ${al.lookback_days}d`
+                      : "Below safety threshold (15 units)"}
+                  </div>
+                  <div className="flex items-center justify-between pt-1 text-[11px] font-semibold text-[#1f6f4a]">
+                    <span>Suggest +{al.suggested_reorder_qty} {al.unit}</span>
+                    <span>Est. Cost ₹{al.estimated_reorder_cost.toLocaleString("en-IN")}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* Purchase Bill Upload & Cost Estimator */}
+        <section className="rounded-lg border border-zinc-200 bg-white p-5 space-y-4 text-left">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 pb-3">
+            <div>
+              <h2 className="inline-flex items-center gap-2 text-sm font-bold uppercase tracking-wider text-zinc-900">
+                <Receipt className="h-4 w-4 text-[#1f6f4a]" /> Upload Purchase Bill & Estimate Cost
+              </h2>
+              <p className="mt-0.5 text-xs text-zinc-600">
+                Upload a supplier invoice (PDF, chit/bill photo, or paste items) to auto-match SKUs,
+                estimate procurement cost & profit margin, and restock inventory in one click.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setSupplierName("Metro Wholesale Distributors");
+                setBillText(SAMPLE_BILL_TEXT);
+                setBillFormat("text");
+              }}
+              className="tap-target inline-flex items-center gap-1.5 rounded-md border border-zinc-300 bg-zinc-50 px-3 py-1.5 text-xs font-semibold text-zinc-800 hover:bg-zinc-100"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-[#1f6f4a]" /> Load Sample Bill
+            </button>
+          </div>
+
+          {billBanner && (
+            <div
+              className={`rounded-md border px-3.5 py-2.5 text-xs font-medium ${
+                billBanner.type === "ok"
+                  ? "border-[#b7d9c6] bg-[#eef6f1] text-[#14532d]"
+                  : "border-red-300 bg-[#fef2f2] text-[#991b1b]"
+              }`}
+            >
+              {billBanner.text}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+            <form onSubmit={handleAnalyzeBill} className="space-y-3 lg:col-span-5">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <input
+                  type="text"
+                  value={supplierName}
+                  onChange={(e) => setSupplierName(e.target.value)}
+                  placeholder="Supplier name (optional)"
+                  className="touch-target rounded-md border border-zinc-300 bg-white px-3 py-2 text-xs text-zinc-900 placeholder-zinc-400 focus:border-zinc-600 focus:outline-none"
+                />
+                <div className="flex items-center gap-2">
+                  <label className="touch-target flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-md border border-zinc-300 bg-zinc-50 px-3 py-2 text-xs font-medium text-zinc-700 hover:bg-zinc-100">
+                    <FileUp className="h-3.5 w-3.5" />
+                    <span className="truncate">
+                      {billFile ? billFile.name : "Upload Bill PDF/Photo"}
+                    </span>
+                    <input
+                      ref={fileRef}
+                      type="file"
+                      accept=".pdf,image/*"
+                      className="hidden"
+                      onChange={(e) => setBillFile(e.target.files?.[0] || null)}
+                    />
+                  </label>
+                  {billFile && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBillFile(null);
+                        if (fileRef.current) fileRef.current.value = "";
+                      }}
+                      className="touch-target rounded-md border border-zinc-300 bg-white p-2 text-zinc-600 hover:bg-zinc-100"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <textarea
+                rows={4}
+                value={billText}
+                onChange={(e) => setBillText(e.target.value)}
+                placeholder="Or paste purchased items, e.g.:&#10;10 packets Maggi 12 wala box&#10;10 packets Britannia Good Day @ 385"
+                className="w-full rounded-md border border-zinc-300 bg-zinc-50 p-3 font-mono text-xs text-zinc-900 placeholder-zinc-400 focus:border-zinc-600 focus:outline-none"
+              />
+
+              <button
+                type="submit"
+                disabled={busyBill || (!billText.trim() && !billFile)}
+                className="touch-target inline-flex items-center gap-1.5 rounded-md bg-zinc-900 px-4 py-2 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-40"
+              >
+                <Receipt className="h-3.5 w-3.5" />
+                {busyBill ? "Analyzing Bill..." : "Analyze Bill & Estimate Cost"}
+              </button>
+            </form>
+
+            {/* Draft Analysis & Cost Preview */}
+            <div className="space-y-3 lg:col-span-7">
+              {draftBill ? (
+                <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="text-xs font-bold text-zinc-900">
+                        {draftBill.supplier_name} · {draftBill.bill_number}
+                      </div>
+                      <div className="text-[11px] text-zinc-500">
+                        Parser: {draftBill.provider} · Status: {draftBill.status.toUpperCase()}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-3 text-xs">
+                      <span>
+                        Est. Cost:{" "}
+                        <strong className="text-zinc-900">
+                          ₹{draftBill.estimated_cost.toLocaleString("en-IN")}
+                        </strong>
+                      </span>
+                      <span className="text-[#1f6f4a]">
+                        Margin:{" "}
+                        <strong>
+                          ₹{draftBill.estimated_margin.toLocaleString("en-IN")} ({draftBill.margin_pct}%)
+                        </strong>
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="overflow-x-auto rounded border border-zinc-200 bg-white">
+                    <table className="w-full text-left text-xs">
+                      <thead className="border-b border-zinc-200 bg-zinc-50 text-[10px] uppercase text-zinc-500">
+                        <tr>
+                          <th className="px-3 py-2">SKU Matched</th>
+                          <th className="px-3 py-2 text-right">Qty</th>
+                          <th className="px-3 py-2 text-right">Stock After</th>
+                          <th className="px-3 py-2 text-right">Unit Cost</th>
+                          <th className="px-3 py-2 text-right">Line Cost</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-zinc-200">
+                        {draftBill.items.map((it, idx) => (
+                          <tr key={idx}>
+                            <td className="px-3 py-2">
+                              <div className="font-mono font-bold text-zinc-900">
+                                {it.sku_code || "UNMATCHED"}
+                              </div>
+                              <div className="text-[11px] text-zinc-500">
+                                {it.name} ({it.cost_source === "extracted_from_bill" ? "bill rate" : "catalog est."})
+                              </div>
+                            </td>
+                            <td className="px-3 py-2 text-right font-semibold">
+                              +{it.qty} {it.unit}
+                            </td>
+                            <td className="px-3 py-2 text-right text-zinc-600">
+                              {it.current_stock} → <strong className="text-[#1f6f4a]">{it.projected_stock}</strong>
+                            </td>
+                            <td className="px-3 py-2 text-right">
+                              ₹{it.unit_cost.toLocaleString("en-IN")}
+                            </td>
+                            <td className="px-3 py-2 text-right font-bold text-zinc-900">
+                              ₹{it.line_cost.toLocaleString("en-IN")}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      disabled={busyBill || draftBill.status === "committed" || draftBill.items.length === 0}
+                      onClick={handleConfirmBill}
+                      className="touch-target inline-flex items-center gap-1.5 rounded-md bg-[#1f6f4a] px-4 py-2 text-xs font-semibold text-white hover:bg-[#195a3c] disabled:opacity-40"
+                    >
+                      <CheckCircle2 className="h-4 w-4" />
+                      {draftBill.status === "committed"
+                        ? "Stock Committed to Catalog"
+                        : "Confirm & Add to Stock"}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="rounded-lg border border-dashed border-zinc-300 bg-zinc-50 p-4 space-y-2">
+                  <div className="text-xs font-semibold text-zinc-700">
+                    Recent Purchase Bills ({bills.length})
+                  </div>
+                  {bills.length === 0 ? (
+                    <p className="text-xs text-zinc-500">
+                      Analyze a bill on the left (or click &ldquo;Load Sample Bill&rdquo;) to preview
+                      matched SKUs, estimated cost, and profit margin before committing stock.
+                    </p>
+                  ) : (
+                    <div className="space-y-1.5 text-xs">
+                      {bills.slice(0, 4).map((b) => (
+                        <div
+                          key={b.id}
+                          className="flex items-center justify-between rounded border border-zinc-200 bg-white px-3 py-2"
+                        >
+                          <div>
+                            <span className="font-semibold text-zinc-900">{b.supplier_name}</span>{" "}
+                            <span className="font-mono text-[11px] text-zinc-500">({b.bill_number})</span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <span className="font-bold text-zinc-900">
+                              ₹{b.estimated_cost.toLocaleString("en-IN")}
+                            </span>
+                            <span
+                              className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase ${
+                                b.status === "committed"
+                                  ? "border-[#b7d9c6] bg-[#eef6f1] text-[#14532d]"
+                                  : "border-amber-300 bg-[#fef9ee] text-[#92400e]"
+                              }`}
+                            >
+                              {b.status}
+                            </span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        </section>
+
         <section className="rounded-lg border border-zinc-200 bg-white overflow-hidden text-left">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 px-4 py-4 sm:px-5">
             <div className="flex items-center gap-2">
@@ -187,7 +549,7 @@ export default function LedgerPage() {
                   <th className="px-4 py-3">SKU Code</th>
                   <th className="px-4 py-3">Product & Pack</th>
                   <th className="px-4 py-3">Messy Aliases Indexed by SIE</th>
-                  <th className="px-4 py-3">Unit Price</th>
+                  <th className="px-4 py-3">Sell / Cost Price</th>
                   <th className="px-4 py-3">Live Stock</th>
                 </tr>
               </thead>
@@ -218,11 +580,18 @@ export default function LedgerPage() {
                         </div>
                       </td>
                       <td className="px-4 py-3 font-semibold text-zinc-900">
-                        <span className="inline-flex items-center">
-                          <IndianRupee className="h-3 w-3 text-zinc-500" />
-                          {sku.unit_price.toLocaleString("en-IN")}
-                        </span>{" "}
-                        <span className="text-[11px] font-normal text-zinc-500">/ {sku.unit}</span>
+                        <div>
+                          <span className="inline-flex items-center">
+                            <IndianRupee className="h-3 w-3 text-zinc-500" />
+                            {sku.unit_price.toLocaleString("en-IN")}
+                          </span>{" "}
+                          <span className="text-[11px] font-normal text-zinc-500">/ {sku.unit}</span>
+                        </div>
+                        {sku.cost_price !== undefined && (
+                          <div className="text-[11px] font-normal text-zinc-500">
+                            Est. Cost ₹{sku.cost_price.toLocaleString("en-IN")} · {sku.margin_pct ?? 16}% margin
+                          </div>
+                        )}
                       </td>
                       <td className="px-4 py-3">
                         <span

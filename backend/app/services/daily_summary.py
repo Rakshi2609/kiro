@@ -5,8 +5,9 @@ from typing import Any, Optional
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import AgentTrace, ConversationThread, Customer, Message, Order, SkuCatalog
+from app.db.models import AgentTrace, ConversationThread, Customer, Message, Order, PurchaseBill, SkuCatalog
 from app.services.gemini_client import gemini_service
+from app.services.purchase_bills import serialize_purchase_bill
 
 
 def _ensure_utc(dt: Optional[datetime]) -> Optional[datetime]:
@@ -28,6 +29,115 @@ def _resolve_date_window(
     start_local = datetime(parsed.year, parsed.month, parsed.day, 0, 0, 0, tzinfo=tz)
     end_local = start_local + timedelta(days=1)
     return parsed, start_local.astimezone(timezone.utc), end_local.astimezone(timezone.utc)
+
+
+async def compute_demand_stock_alerts(
+    db: AsyncSession,
+    *,
+    lookback_days: int = 7,
+) -> list[dict[str, Any]]:
+    """
+    Combines recent buyer demand velocity (e.g. '3 buyers took this in the last few days')
+    with current SkuCatalog stock & cost_price so the owner gets actionable reorder alerts
+    without ever telling buyers that an item is out of stock.
+    """
+    cutoff = datetime.now(timezone.utc) - timedelta(days=lookback_days)
+    all_skus = (await db.execute(select(SkuCatalog).order_by(SkuCatalog.stock_qty.asc()))).scalars().all()
+    all_orders = (await db.execute(select(Order))).scalars().all()
+
+    sku_buyers: dict[str, set[str]] = defaultdict(set)
+    sku_orders: Counter[str] = Counter()
+    sku_units: Counter[str] = Counter()
+    sku_shortages: Counter[str] = Counter()
+
+    for o in all_orders:
+        if o.status in {"rejected", "superseded"}:
+            continue
+        created = _ensure_utc(o.created_at)
+        if created is None or created < cutoff:
+            continue
+        for line in o.structured_json.get("items", []):
+            if line.get("status") != "matched" or not line.get("sku_code"):
+                continue
+            code = str(line["sku_code"])
+            req_qty = int(line.get("requested_qty", line.get("qty", 0)) or 0)
+            sku_buyers[code].add(o.customer_id)
+            sku_orders[code] += 1
+            sku_units[code] += req_qty
+            if line.get("fill_status") in {"partial_fill", "out_of_stock"}:
+                sku_shortages[code] += 1
+
+    alerts: list[dict[str, Any]] = []
+    for sku in all_skus:
+        buyers_cnt = len(sku_buyers.get(sku.sku_code, set()))
+        orders_cnt = sku_orders.get(sku.sku_code, 0)
+        units_req = sku_units.get(sku.sku_code, 0)
+        shortage_hits = sku_shortages.get(sku.sku_code, 0)
+
+        is_low = sku.stock_qty <= 15
+        is_high_demand_tight = buyers_cnt >= 2 and (
+            sku.stock_qty <= max(25, int(units_req * 1.5)) or shortage_hits > 0
+        )
+        if not (is_low or shortage_hits > 0 or is_high_demand_tight):
+            continue
+
+        if sku.stock_qty <= 5 or shortage_hits > 0 or (units_req > 0 and sku.stock_qty < units_req):
+            severity = "critical"
+        elif buyers_cnt >= 2:
+            severity = "high_demand"
+        else:
+            severity = "low_stock"
+
+        raw_reorder = max(20, units_req * 2 - sku.stock_qty, 30 - sku.stock_qty)
+        suggested_reorder_qty = ((raw_reorder + 4) // 5) * 5
+        unit_cost = round(float(sku.cost_price or sku.unit_price * 0.84), 2)
+        est_reorder_cost = round(suggested_reorder_qty * unit_cost, 2)
+
+        if buyers_cnt > 0:
+            demand_phrase = (
+                f"{buyers_cnt} buyer{'s' if buyers_cnt != 1 else ''} requested "
+                f"{units_req} {sku.unit}{'s' if units_req != 1 else ''} in the last {lookback_days} days"
+            )
+        else:
+            demand_phrase = "stock is below safety threshold"
+
+        owner_msg = (
+            f"{sku.sku_code} ({sku.name}) is low ({sku.stock_qty} {sku.unit} left) — "
+            f"{demand_phrase}. Suggest reordering {suggested_reorder_qty} {sku.unit} "
+            f"(est. cost Rs. {est_reorder_cost:,.0f})."
+        )
+
+        alerts.append(
+            {
+                "sku_code": sku.sku_code,
+                "name": sku.name,
+                "category": sku.category,
+                "unit": sku.unit,
+                "stock_qty": sku.stock_qty,
+                "unit_cost": unit_cost,
+                "unit_price": sku.unit_price,
+                "recent_buyers_count": buyers_cnt,
+                "recent_orders_count": orders_cnt,
+                "recent_units_requested": units_req,
+                "shortage_hits": shortage_hits,
+                "lookback_days": lookback_days,
+                "severity": severity,
+                "suggested_reorder_qty": suggested_reorder_qty,
+                "estimated_reorder_cost": est_reorder_cost,
+                "owner_alert_message": owner_msg,
+            }
+        )
+
+    sev_rank = {"critical": 0, "high_demand": 1, "low_stock": 2}
+    alerts.sort(
+        key=lambda a: (
+            sev_rank.get(a["severity"], 9),
+            -a["recent_buyers_count"],
+            -a["recent_units_requested"],
+            a["stock_qty"],
+        )
+    )
+    return alerts
 
 
 async def build_daily_summary(
@@ -202,7 +312,8 @@ async def build_daily_summary(
             }
         )
 
-    # Operational alerts ("other things")
+    # Operational alerts ("other things"): demand-driven owner alerts + purchase bills
+    demand_stock_alerts = await compute_demand_stock_alerts(db, lookback_days=7)
     low_stock_skus = [
         {
             "sku_code": s.sku_code,
@@ -214,6 +325,11 @@ async def build_daily_summary(
         for s in all_skus
         if s.stock_qty <= 15
     ]
+
+    all_bills = (
+        await db.execute(select(PurchaseBill).order_by(PurchaseBill.created_at.desc()))
+    ).scalars().all()
+    window_bills = [serialize_purchase_bill(bill) for bill in all_bills if in_window(bill.created_at)]
 
     high_credit_buyers = []
     for c in customers:
@@ -310,11 +426,21 @@ async def build_daily_summary(
                 for o in clarification_orders
             ],
             "low_stock_skus": low_stock_skus,
+            "demand_stock_alerts": demand_stock_alerts,
             "high_credit_buyers": high_credit_buyers,
+        },
+        "purchase_bills": {
+            "count": len(window_bills),
+            "committed_count": sum(1 for wb in window_bills if wb["status"] == "committed"),
+            "total_estimated_cost": round(sum(wb["estimated_cost"] for wb in window_bills), 2),
+            "recent": window_bills[:5],
         },
     }
 
     digest_text, digest_provider = gemini_service.summarize_daily_desk(summary_payload)
+    if demand_stock_alerts and digest_provider == "local_digest_fallback":
+        top_alert = demand_stock_alerts[0]["owner_alert_message"]
+        digest_text = f"{digest_text}\n• Owner Priority Restock: {top_alert}"
     summary_payload["eod_digest"] = digest_text
     summary_payload["digest_provider"] = digest_provider
     return summary_payload

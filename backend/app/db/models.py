@@ -59,6 +59,7 @@ class SkuCatalog(Base):
     pack_size: Mapped[str] = mapped_column(String(64))
     unit: Mapped[str] = mapped_column(String(32), default="box")
     unit_price: Mapped[float] = mapped_column(Float)
+    cost_price: Mapped[float] = mapped_column(Float, default=0.0)
     stock_qty: Mapped[int] = mapped_column(Integer, default=100)
     aliases: Mapped[list[str]] = mapped_column(JSON, default=list)
     embedding: Mapped[Optional[list[float]]] = mapped_column(VectorCol(256), nullable=True)
@@ -151,3 +152,24 @@ class WhatsAppAuthSession(Base):
     auth_key: Mapped[str] = mapped_column(String(255), index=True)
     auth_value: Mapped[str] = mapped_column(Text)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class PurchaseBill(Base):
+    """Supplier purchase invoice uploaded to restock inventory & estimate procurement cost."""
+    __tablename__ = "purchase_bills"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: gen_id("bill"))
+    supplier_name: Mapped[str] = mapped_column(String(255), default="Wholesale Supplier")
+    bill_number: Mapped[str] = mapped_column(String(120), default="")
+    bill_date: Mapped[str] = mapped_column(String(32), default="")
+    input_format: Mapped[str] = mapped_column(String(24), default="text")
+    raw_text: Mapped[str] = mapped_column(Text, default="")
+    media_path: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
+    status: Mapped[str] = mapped_column(String(32), default="draft")  # draft | committed
+    items_json: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    estimated_cost: Mapped[float] = mapped_column(Float, default=0.0)
+    estimated_retail_value: Mapped[float] = mapped_column(Float, default=0.0)
+    estimated_margin: Mapped[float] = mapped_column(Float, default=0.0)
+    provider: Mapped[str] = mapped_column(String(64), default="local_bill_parser")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    committed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)

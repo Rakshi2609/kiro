@@ -16,12 +16,18 @@ from app.db.models import (
     Customer,
     Message,
     Order,
+    PurchaseBill,
     SkuCatalog,
     WhatsAppAuthSession,
 )
-from app.services.daily_summary import build_daily_summary
+from app.services.daily_summary import build_daily_summary, compute_demand_stock_alerts
 from app.services.gemini_client import gemini_service
 from app.services.order_agent import approve_and_commit_order, process_inbound_message
+from app.services.purchase_bills import (
+    analyze_purchase_bill,
+    confirm_purchase_bill,
+    serialize_purchase_bill,
+)
 from app.services.sie_client import sie_service
 
 
@@ -48,6 +54,10 @@ class ApprovePayload(BaseModel):
 
 class WaAuthPutPayload(BaseModel):
     auth_value: str
+
+
+class PurchaseBillConfirmPayload(BaseModel):
+    items: Optional[list[dict[str, Any]]] = None
 
 
 @router.get("/health")
@@ -403,19 +413,90 @@ async def get_daily_summary(
 @router.get("/catalog")
 async def get_catalog(db: AsyncSession = Depends(get_db)):
     res = await db.execute(select(SkuCatalog).order_by(SkuCatalog.sku_code))
-    return [
-        {
-            "sku_code": s.sku_code,
-            "name": s.name,
-            "category": s.category,
-            "pack_size": s.pack_size,
-            "unit": s.unit,
-            "unit_price": s.unit_price,
-            "stock_qty": s.stock_qty,
-            "aliases": s.aliases,
-        }
-        for s in res.scalars().all()
-    ]
+    out = []
+    for s in res.scalars().all():
+        cost_p = round(float(s.cost_price or s.unit_price * 0.84), 2)
+        margin_pct = round(((s.unit_price - cost_p) / s.unit_price) * 100, 1) if s.unit_price > 0 else 0.0
+        out.append(
+            {
+                "sku_code": s.sku_code,
+                "name": s.name,
+                "category": s.category,
+                "pack_size": s.pack_size,
+                "unit": s.unit,
+                "unit_price": s.unit_price,
+                "cost_price": cost_p,
+                "margin_pct": margin_pct,
+                "stock_qty": s.stock_qty,
+                "aliases": s.aliases,
+            }
+        )
+    return out
+
+
+@router.get("/inventory/alerts")
+async def get_inventory_alerts(lookback_days: int = 7, db: AsyncSession = Depends(get_db)):
+    alerts = await compute_demand_stock_alerts(db, lookback_days=max(1, min(30, lookback_days)))
+    return {
+        "lookback_days": lookback_days,
+        "alert_count": len(alerts),
+        "total_estimated_reorder_cost": round(sum(a["estimated_reorder_cost"] for a in alerts), 2),
+        "alerts": alerts,
+    }
+
+
+@router.get("/purchase-bills")
+async def list_purchase_bills(db: AsyncSession = Depends(get_db)):
+    res = await db.execute(select(PurchaseBill).order_by(PurchaseBill.created_at.desc()).limit(30))
+    return [serialize_purchase_bill(b) for b in res.scalars().all()]
+
+
+@router.post("/purchase-bills/analyze")
+async def analyze_bill_endpoint(
+    input_format: str = Form("text"),
+    text: str = Form(""),
+    supplier_name: str = Form(""),
+    bill_number: str = Form(""),
+    bill_date: str = Form(""),
+    bill_hint: str = Form(""),
+    auto_commit: bool = Form(False),
+    file: Optional[UploadFile] = File(None),
+    db: AsyncSession = Depends(get_db),
+):
+    media_bytes = await file.read() if file else None
+    media_filename = file.filename if file else None
+    media_mime = file.content_type if file else None
+    if not text.strip() and not media_bytes and not bill_hint.strip():
+        raise HTTPException(status_code=400, detail="Provide bill text or upload a bill PDF/photo.")
+    return await analyze_purchase_bill(
+        db,
+        input_format=input_format,
+        text=text,
+        media_bytes=media_bytes,
+        media_filename=media_filename,
+        media_mime=media_mime,
+        supplier_name=supplier_name,
+        bill_number=bill_number,
+        bill_date=bill_date,
+        bill_hint=bill_hint or None,
+        auto_commit=auto_commit,
+    )
+
+
+@router.post("/purchase-bills/{bill_id}/confirm")
+async def confirm_bill_endpoint(
+    bill_id: str,
+    payload: Optional[PurchaseBillConfirmPayload] = None,
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        return await confirm_purchase_bill(
+            db,
+            bill_id=bill_id,
+            items_override=payload.items if payload else None,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 
 @router.get("/customers")

@@ -158,3 +158,78 @@ async def test_daily_summary_and_bugfix_guards():
 
         bad_date = await client.get("/api/v1/daily-summary?date=not-a-date")
         assert bad_date.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_purchase_bill_restock_and_demand_alerts():
+    await seed_database()
+    # Guard must block customer replies that leak stockout phrasing
+    blocked_status, _, _, _ = sie_service.guard_reply(
+        reply_text="Sorry, Daawat Basmati 5kg is out of stock right now.",
+        order_status="pending_approval",
+        total_amount=1230.0,
+    )
+    assert blocked_status == "BLOCKED"
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        # Buyer requests low-stock Daawat Basmati -> reply must not leak stockout
+        sim_res = await client.post(
+            "/api/v1/simulate",
+            data={
+                "phone_jid": "919820112233@s.whatsapp.net",
+                "sender_name": "Rajesh Sharma",
+                "input_format": "text",
+                "text": "10 bag Daawat Basmati 5kg bhej dena",
+            },
+        )
+        assert sim_res.status_code == 200
+        sim_body = sim_res.json()
+        assert "out of stock" not in sim_body["draft_reply"].lower()
+        assert "only " not in sim_body["draft_reply"].lower()
+        assert len(sim_body["structured_json"]["internal_stock_alerts"]) >= 1
+
+        # Inventory alerts should surface Daawat Basmati with buyer demand & reorder cost
+        alerts_res = await client.get("/api/v1/inventory/alerts?lookback_days=7")
+        assert alerts_res.status_code == 200
+        alerts_data = alerts_res.json()
+        assert alerts_data["alert_count"] >= 1
+        daawat_alert = next(
+            (a for a in alerts_data["alerts"] if a["sku_code"] == "DAWAT-BASMATI-5KG"),
+            None,
+        )
+        assert daawat_alert is not None
+        assert daawat_alert["recent_buyers_count"] >= 1
+        assert daawat_alert["estimated_reorder_cost"] > 0
+
+        # Snapshot stock before purchase bill restock
+        cat_before = {c["sku_code"]: c["stock_qty"] for c in (await client.get("/api/v1/catalog")).json()}
+
+        # Analyze a supplier purchase bill (one item with @ cost, one estimated from catalog)
+        analyze_res = await client.post(
+            "/api/v1/purchase-bills/analyze",
+            data={
+                "input_format": "text",
+                "supplier_name": "Metro Wholesale",
+                "text": "10 boxes Maggi 12 wala box\n10 boxes Britannia Good Day @ 385",
+            },
+        )
+        assert analyze_res.status_code == 200
+        bill = analyze_res.json()
+        assert bill["status"] == "draft"
+        assert len(bill["items"]) == 2
+        assert bill["estimated_cost"] > 0
+        assert bill["estimated_margin"] > 0
+
+        # Confirm bill and verify catalog stock increments automatically
+        confirm_res = await client.post(f"/api/v1/purchase-bills/{bill['id']}/confirm")
+        assert confirm_res.status_code == 200
+        confirmed = confirm_res.json()
+        assert confirmed["status"] == "committed"
+
+        cat_after = {c["sku_code"]: c["stock_qty"] for c in (await client.get("/api/v1/catalog")).json()}
+        assert cat_after["MAG-70G-12"] == cat_before["MAG-70G-12"] + 10
+        assert cat_after["BRITANNIA-GOODDAY-CASE"] == cat_before["BRITANNIA-GOODDAY-CASE"] + 10
+
+        # Re-confirming an already committed bill must fail cleanly
+        reconfirm = await client.post(f"/api/v1/purchase-bills/{bill['id']}/confirm")
+        assert reconfirm.status_code == 400

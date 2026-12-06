@@ -674,17 +674,52 @@ export default function DailySummaryPage() {
               )}
             </div>
 
-            {/* Low Stock & High Credit Watchlist */}
+            {/* Demand-Driven Low Stock & High Credit Watchlist */}
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="rounded-lg border border-zinc-200 bg-white p-4 space-y-2.5">
-                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-zinc-800">
-                  <Package className="h-4 w-4 text-zinc-700" /> Low Stock Watchlist (≤15)
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-zinc-800">
+                    <Package className="h-4 w-4 text-zinc-700" /> Owner Stock & Demand Alerts
+                  </div>
+                  <Link href="/ledger" className="text-[11px] font-semibold text-[#1f6f4a] hover:underline">
+                    Upload Bill →
+                  </Link>
                 </div>
-                {!alerts?.low_stock_skus.length ? (
+                {!(alerts?.demand_stock_alerts?.length || alerts?.low_stock_skus.length) ? (
                   <p className="text-xs text-zinc-500">All SKUs well stocked.</p>
+                ) : alerts?.demand_stock_alerts?.length ? (
+                  <div className="space-y-1.5 text-xs">
+                    {alerts.demand_stock_alerts.slice(0, 5).map((al) => (
+                      <div
+                        key={al.sku_code}
+                        className={`rounded border px-2.5 py-2 space-y-0.5 ${
+                          al.severity === "critical"
+                            ? "border-red-200 bg-[#fef2f2]"
+                            : "border-amber-200 bg-[#fef9ee]"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono text-[11px] font-bold text-zinc-900">
+                            {al.sku_code}
+                          </span>
+                          <span className="shrink-0 font-bold text-[#92400e]">
+                            {al.stock_qty} {al.unit} left
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-zinc-700">
+                          {al.recent_buyers_count > 0
+                            ? `${al.recent_buyers_count} buyer(s) took ${al.recent_units_requested} ${al.unit} in last ${al.lookback_days}d`
+                            : al.name}
+                        </div>
+                        <div className="text-[11px] font-semibold text-[#1f6f4a]">
+                          Suggest +{al.suggested_reorder_qty} {al.unit} (Est. {formatCurrency(al.estimated_reorder_cost)})
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 ) : (
                   <div className="space-y-1.5 text-xs">
-                    {alerts.low_stock_skus.map((s) => (
+                    {alerts?.low_stock_skus.map((s) => (
                       <div
                         key={s.sku_code}
                         className="flex items-center justify-between gap-2 rounded border border-amber-200 bg-[#fef9ee] px-2.5 py-1.5"

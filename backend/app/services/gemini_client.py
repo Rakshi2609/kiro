@@ -247,6 +247,7 @@ class GeminiService:
                     "- If status is 'needs_clarification', ask ONLY the clarification questions clearly without guessing.\n"
                     "- If status is 'held_credit', politely explain the credit limit hold with exact numbers.\n"
                     "- If status is 'pending_approval', state items & total and say dispatch confirmation will follow shortly.\n"
+                    "- NEVER tell the buyer that any item is out of stock or disclose internal warehouse stock counts.\n"
                     "- Keep it under 4 lines, natural for WhatsApp."
                 )
                 resp = client.models.generate_content(
@@ -356,6 +357,128 @@ class GeminiService:
             ),
         ]
         return "\n".join(lines), "local_digest_fallback"
+
+    def extract_purchase_bill_multimodal(
+        self,
+        text: str,
+        media_bytes: Optional[bytes] = None,
+        media_mime: Optional[str] = None,
+    ) -> tuple[dict[str, Any], str, int]:
+        """Extracts supplier metadata, line items, and purchase costs from an uploaded supplier bill."""
+        t0 = time.perf_counter()
+        if self.is_configured:
+            try:
+                client = self._get_client()
+                prompt = (
+                    "You are an Indian B2B FMCG distributor purchase-bill analyzer. "
+                    "Read this supplier invoice/bill (text, photo, or PDF) and return strict JSON:\n"
+                    "{\n"
+                    '  "supplier_name": "string or null",\n'
+                    '  "bill_number": "string or null",\n'
+                    '  "bill_date": "YYYY-MM-DD or null",\n'
+                    '  "raw_text": "clean summary of bill text",\n'
+                    '  "items": [{"raw_name": "string", "qty": number, "unit": "string", "unit_cost": number_or_null, "line_cost": number_or_null}]\n'
+                    "}\n\n"
+                    f"BILL_TEXT:\n{text}"
+                )
+                parts: list[Any] = [prompt]
+                if media_bytes and media_mime:
+                    parts.append(types.Part.from_bytes(data=media_bytes, mime_type=media_mime))
+                resp = client.models.generate_content(
+                    model=self.settings.gemini_multimodal_model,
+                    contents=parts,
+                    config=types.GenerateContentConfig(
+                        response_mime_type="application/json",
+                        temperature=0.0,
+                    ),
+                )
+                parsed = _parse_json_response(resp.text)
+                if not isinstance(parsed, dict):
+                    parsed = {"items": parsed if isinstance(parsed, list) else []}
+                return parsed, f"google:{self.settings.gemini_multimodal_model}", int((time.perf_counter() - t0) * 1000)
+            except Exception:
+                if not self.settings.demo_fallback_mode:
+                    raise
+
+        parsed = self._offline_parse_purchase_bill(text)
+        return parsed, "local_bill_parser_fallback", int((time.perf_counter() - t0) * 1000)
+
+    def _offline_parse_purchase_bill(self, text: str) -> dict[str, Any]:
+        supplier_name = None
+        bill_number = None
+        bill_date = None
+        items: list[dict[str, Any]] = []
+
+        unit_words = r"(?:box|boxes|peti|carton|cartons|packet|packets|pkt|pack|packs|pouch|pouches|bag|bags|kg|kilo|case|cases|dozen|jar|bundle)"
+        for raw_line in text.splitlines():
+            ln = raw_line.strip()
+            if not ln:
+                continue
+            low = ln.lower()
+            if low.startswith("supplier:") or low.startswith("vendor:") or low.startswith("from:"):
+                supplier_name = ln.split(":", 1)[1].strip()
+                continue
+            if low.startswith("bill") or low.startswith("invoice") or low.startswith("inv"):
+                m_inv = re.search(r"(?:bill|invoice|inv)\s*(?:no\.?|#|number)?\s*[:#-]?\s*([A-Z0-9/-]+)", ln, re.IGNORECASE)
+                if m_inv and not re.search(rf"\b\d+\s*{unit_words}\b", low):
+                    bill_number = m_inv.group(1).strip()
+                    continue
+            if low.startswith("date:"):
+                bill_date = ln.split(":", 1)[1].strip()
+                continue
+            if any(low.startswith(p) for p in ("total", "grand total", "subtotal", "gst", "tax")):
+                continue
+
+            # Split multi-item single-line bills on comma / semicolon / 'and' / 'aur'
+            sub_clauses = re.split(r"[,;]+|\b(?:and|aur)\b", ln, flags=re.IGNORECASE)
+            for clause in sub_clauses:
+                c = re.sub(r"^(?:item\s*\d+\s*[:.-]|\d+[).])\s*", "", clause.strip(), flags=re.IGNORECASE)
+                if not c:
+                    continue
+                unit_cost = None
+                line_cost = None
+
+                # Extract optional "@ 140" or "Rs. 140" or "₹140" at end
+                price_m = re.search(r"(?:@|rate|rs\.?|inr|₹)\s*([0-9]+(?:\.[0-9]+)?)\s*$", c, flags=re.IGNORECASE)
+                if price_m:
+                    unit_cost = float(price_m.group(1))
+                    c = c[: price_m.start()].strip(" -:@")
+
+                # Extract optional "total 1400" / "= 1400"
+                tot_m = re.search(r"(?:=|total)\s*(?:rs\.?|₹)?\s*([0-9]+(?:\.[0-9]+)?)\s*$", c, flags=re.IGNORECASE)
+                if tot_m and unit_cost is None:
+                    line_cost = float(tot_m.group(1))
+                    c = c[: tot_m.start()].strip(" -=")
+
+                c = re.sub(r"\b(?:bought|purchased|received|of)\b", " ", c, flags=re.IGNORECASE)
+                c = re.sub(r"\s+", " ", c).strip()
+                m = re.search(rf"\b(\d+)\s*({unit_words})?\s+([A-Za-z].+)$", c, flags=re.IGNORECASE)
+                if m:
+                    qty = int(m.group(1))
+                    unit = (m.group(2) or "unit").lower()
+                    raw_name = m.group(3).strip(" -:")
+                    if raw_name and not raw_name.isdigit():
+                        if unit_cost is None and line_cost is not None and qty > 0:
+                            unit_cost = round(line_cost / qty, 2)
+                        elif unit_cost is not None and line_cost is None:
+                            line_cost = round(unit_cost * qty, 2)
+                        items.append(
+                            {
+                                "raw_name": raw_name,
+                                "qty": qty,
+                                "unit": unit,
+                                "unit_cost": unit_cost,
+                                "line_cost": line_cost,
+                            }
+                        )
+
+        return {
+            "supplier_name": supplier_name,
+            "bill_number": bill_number,
+            "bill_date": bill_date,
+            "raw_text": text,
+            "items": items,
+        }
 
     def _offline_parse_order(self, text: str, thread_context: str = "") -> dict[str, Any]:
         lower = text.lower()

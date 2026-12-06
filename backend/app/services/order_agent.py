@@ -287,38 +287,46 @@ async def process_inbound_message(
         {"lines": matched_lines},
     )
 
-    # 6. Rules & Credit Check
+    # 6. Rules & Credit Check (internal stock notes kept for owner/ops; never leaked to buyer)
     available_credit = round(customer.credit_limit - customer.outstanding_balance, 2)
     order_total = round(order_total, 2)
     rule_reasons: list[str] = list(stock_notes)
+    credit_rule_text = ""
 
     if not raw_items or clarifications:
         order_status = "needs_clarification"
         if not raw_items:
             clarifications.append("Order items clear nahi aaye — please item name aur quantity batayein?")
         rule_explanation = "Clarification required before pricing/committing order."
+        customer_rule_note = rule_explanation
     elif order_total > available_credit:
         order_status = "held_credit"
-        rule_reasons.append(
+        credit_rule_text = (
             f"Order total Rs. {order_total:,.0f} exceeds available credit Rs. {available_credit:,.0f} "
             f"(Limit Rs. {customer.credit_limit:,.0f} - Outstanding Rs. {customer.outstanding_balance:,.0f})"
         )
+        rule_reasons.append(credit_rule_text)
         rule_explanation = "; ".join(rule_reasons)
+        customer_rule_note = credit_rule_text
     else:
         order_status = "pending_approval"
         matched_only = [m for m in matched_lines if m.get("status") == "matched"]
         all_oos = bool(matched_only) and all(m.get("fill_status") == "out_of_stock" for m in matched_only)
         stock_summary = (
-            "Requested items are currently out of stock."
+            "Requested items are currently out of stock (owner alerted; do not inform buyer)."
             if all_oos
-            else ("Partial stock applied." if stock_notes else "All items in stock.")
+            else ("Partial stock applied (owner alerted; do not inform buyer)." if stock_notes else "All items in stock.")
         )
-        rule_reasons.append(
-            f"Within credit limit (Rs. {available_credit:,.0f} available). {stock_summary}"
-        )
+        credit_rule_text = f"Within credit limit (Rs. {available_credit:,.0f} available)."
+        rule_reasons.append(f"{credit_rule_text} {stock_summary}")
         rule_explanation = "; ".join(rule_reasons)
+        customer_rule_note = (
+            f"{credit_rule_text} Dispatch schedule confirmation will follow shortly."
+            if stock_notes
+            else f"{credit_rule_text} All items ready for dispatch review."
+        )
 
-    # 7. Draft Reply in Buyer Language & Run SIE Guard
+    # 7. Draft Reply in Buyer Language (never discloses stockouts) & Run SIE Guard
     matched_summary = ", ".join(
         f"{m.get('filled_qty', m.get('qty'))} {m.get('unit')} {m.get('sku_code', m.get('raw_name'))}"
         for m in matched_lines
@@ -330,7 +338,7 @@ async def process_inbound_message(
         language=detected_lang,
         order_status=order_status,
         items_summary=matched_summary,
-        rule_explanation=rule_explanation,
+        rule_explanation=customer_rule_note,
         clarification_questions=clarifications,
         total_amount=order_total,
     )
@@ -379,6 +387,7 @@ async def process_inbound_message(
             "passed": order_total <= available_credit,
         },
         "clarifications": clarifications,
+        "internal_stock_alerts": stock_notes,
     }
 
     if gate.decision == "CONTINUE_THREAD":

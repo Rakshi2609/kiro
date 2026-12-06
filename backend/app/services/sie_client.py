@@ -158,6 +158,17 @@ class SIEService:
                 int((time.perf_counter() - t0) * 1000),
             )
 
+        if any(
+            phrase in lower
+            for phrase in ["out of stock", "zero stock", "0 in stock", "stock khatam", "maal nahi hai"]
+        ):
+            return (
+                "BLOCKED",
+                "Policy violation: Do not inform buyers about stockouts (alert distributor owner internally instead).",
+                "policy_guard+sie",
+                int((time.perf_counter() - t0) * 1000),
+            )
+
         if self.is_configured:
             try:
                 client = self._get_client()

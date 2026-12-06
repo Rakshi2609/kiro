@@ -253,9 +253,12 @@ async def seed_database() -> None:
             embed_text = f"{sku_data['sku_code']} {sku_data['name']} {' '.join(sku_data['aliases'])} {sku_data['category']}"
             emb = deterministic_local_embedding(embed_text, dim=256)
             if not existing_sku:
-                db.add(SkuCatalog(**sku_data, embedding=emb))
+                cost_p = round(float(sku_data["unit_price"]) * 0.84, 2)
+                db.add(SkuCatalog(**sku_data, cost_price=cost_p, embedding=emb))
             else:
                 existing_sku.embedding = emb
+                if not existing_sku.cost_price:
+                    existing_sku.cost_price = round(float(existing_sku.unit_price) * 0.84, 2)
 
         # Seed one historical open thread for Sharma Kirana so Context Gatekeeper can be tested immediately
         existing_thr = await db.get(ConversationThread, "thr_sharma_open")

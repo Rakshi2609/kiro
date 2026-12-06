@@ -32,6 +32,15 @@ async def init_db() -> None:
     from app.db import models  # noqa: F401
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        if is_postgres:
+            await conn.execute(
+                text("ALTER TABLE sku_catalog ADD COLUMN IF NOT EXISTS cost_price DOUBLE PRECISION DEFAULT 0.0")
+            )
+        else:
+            res = await conn.execute(text("PRAGMA table_info(sku_catalog)"))
+            cols = {row[1] for row in res.fetchall()}
+            if "cost_price" not in cols:
+                await conn.execute(text("ALTER TABLE sku_catalog ADD COLUMN cost_price FLOAT DEFAULT 0.0"))
 
 
 async def get_db() -> AsyncSession:
