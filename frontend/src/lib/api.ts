@@ -125,6 +125,29 @@ export interface HealthStatus {
   };
 }
 
+export interface CatalogItem {
+  sku_code: string;
+  name: string;
+  category: string;
+  pack_size: string;
+  unit: string;
+  unit_price: number;
+  stock_qty: number;
+  aliases: string[];
+}
+
+export interface CustomerLedger {
+  id: string;
+  name: string;
+  business_name: string;
+  phone_jid: string;
+  city: string;
+  preferred_language: string;
+  credit_limit: number;
+  outstanding_balance: number;
+  available_credit: number;
+}
+
 export async function fetchHealth(): Promise<HealthStatus> {
   const res = await fetch(`${BACKEND_URL}/api/v1/health`, { cache: "no-store" });
   if (!res.ok) throw new Error("Backend offline");
@@ -142,6 +165,18 @@ export async function fetchThreadDetail(threadId: string): Promise<ThreadDetail>
     cache: "no-store",
   });
   if (!res.ok) throw new Error("Failed to load thread detail");
+  return res.json();
+}
+
+export async function fetchCatalog(): Promise<CatalogItem[]> {
+  const res = await fetch(`${BACKEND_URL}/api/v1/catalog`, { cache: "no-store" });
+  if (!res.ok) throw new Error("Failed to load catalog");
+  return res.json();
+}
+
+export async function fetchCustomers(): Promise<CustomerLedger[]> {
+  const res = await fetch(`${BACKEND_URL}/api/v1/customers`, { cache: "no-store" });
+  if (!res.ok) throw new Error("Failed to load customers");
   return res.json();
 }
 

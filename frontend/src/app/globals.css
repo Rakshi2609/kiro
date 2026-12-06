@@ -5,7 +5,34 @@
 }
 
 body {
-  background-color: #090d16;
+  background-color: #060911;
   color: #e6edf7;
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, sans-serif;
+}
+
+/* Subtle custom scrollbars for 3-pane workspace */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.2);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.35);
+}
+
+.wa-chat-bg {
+  background-color: #070b13;
+  background-image: radial-gradient(rgba(16, 185, 129, 0.05) 1px, transparent 1px),
+    radial-gradient(rgba(56, 189, 248, 0.04) 1px, transparent 1px);
+  background-size: 28px 28px;
+  background-position: 0 0, 14px 14px;
 }
