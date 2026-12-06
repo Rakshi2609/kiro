@@ -29,17 +29,26 @@ Built for **Infer-a-Thon (Superlinked × GeekRoom — Track 1: Agentic Businesse
      - Embeddings (`Qwen/Qwen3-Embedding-4B`) + `pgvector` semantic lookup
      - Cross-encoder reranking (`score`) with calibrated confidence & ambiguity margin checks
      - Zero-shot entity extraction (`extract` / GLiNER)
-     - Outgoing reply safety verification (`guard` / Qwen3Guard)
+     - Outgoing reply safety verification (`guard` / Qwen3Guard + policy guard blocking stockout leaks and false confirmations on credit-held/rejected orders)
    - **Context Gatekeeper Agent (`gemini-decision-1` with `gemini-2.5-flash-lite` fallback)**:
      - Evaluates each inbound message against open thread summaries + `pgvector` similarity to decide `CONTINUE_THREAD` vs `NEW_CHAT` before injecting history.
-   - **Gemini Multimodal & Multilingual Fallback (`gemini-2.5-flash`)**:
-     - Handwritten chit OCR, complex PDF PO parsing, and natural replies in English, Hinglish, Hindi, and Marathi.
-   - **Rule & Credit Engine**:
-     - Stock availability checks (full fill / partial fill / backorder) and buyer credit-limit checks (`credit_limit - outstanding_balance`).
-     - Human-in-the-loop approval gate before committing money or sending confirmations.
+   - **Gemini Multimodal & Vision Hardening (`gemini-2.5-flash` with `gemini-2.5-pro` escalation + Pillow)**:
+     - Normalizes EXIF rotation and image dimensions (`image_utils.py`), extracts handwritten chit photos, supplier purchase bills, and PDF POs, and replies naturally in English, Hinglish, Hindi, and Marathi.
+   - **Rule, Credit & Buyer Payment Engine**:
+     - Stock availability checks (full fill / partial fill / backorder) and buyer credit-limit checks (`credit_limit - outstanding_balance`), with human-in-the-loop approval before committing stock or ledger balances.
+     - Customer Stockout Shield: keeps stockout/shortage alerts internal for the distributor owner without telling buyers an item is out of stock.
+     - Buyer Payment Recording (`POST /api/v1/customers/{id}/payment`) automatically lowers outstanding balance and unlocks eligible `held_credit` orders for approval.
+   - **Purchase Bill Analyzer, Demand-Driven Owner Alerts & Daily Summary**:
+     - Upload supplier bills (PDF, photo, or text) to auto-match SKUs, extract or estimate procurement cost & gross margin, edit lines inline, and increment catalog stock in one click.
+     - Tracks 7-day buyer demand velocity alongside low-stock SKUs to alert the owner with suggested reorder quantities and estimated procurement costs (with optional WhatsApp alerts & EOD digest dispatch).
+     - Exports approved orders and committed purchase bills as Tally/Excel-ready CSVs (`/api/v1/export/orders.csv`, `/api/v1/export/purchase-bills.csv`).
 
 3. **`frontend/` (Next.js App Router + Tailwind CSS)**
-   - 3-pane Distributor Command Center: Live WhatsApp threads, Context Gatekeeper badges, SKU confidence bars, structured JSON payload, SIE Guard badge, Human Approval button, 5-Case Demo Launcher, and `/settings` for QR/Pairing Code WhatsApp linking.
+   - **`/` (Overview)**: Live environment telemetry, 4-format pipeline explorer, and today's summary snapshot.
+   - **`/desk` (Order Desk)**: 3-pane Command Center with live WhatsApp threads, Context Gatekeeper badges, SKU confidence bars, one-click candidate SKU resolution for ambiguous items, structured JSON payload, SIE Guard badge, Human Approval/Reject controls, and 6-Case Demo Launcher.
+   - **`/summary` (Daily Summary)**: Date/all-activity filter, Owner WhatsApp EOD Digest (copy or send via WhatsApp), format/language/AI telemetry breakdowns, chronological inbound feed, top requested SKUs, demand-driven stock & credit alerts, and Orders CSV export.
+   - **`/ledger` (Catalog, Credit & Restock)**: Buyer credit ledger with **Record Payment** settlement, internal **Owner Stock & Demand Alerts**, **Upload Purchase Bill & Estimate Cost** with inline SKU/qty/cost editing, and searchable SKU catalog with cost/margin visibility.
+   - **`/settings` (WhatsApp Connect & Owner Alerts)**: QR Code / 8-digit Pairing Code WhatsApp linking, DB Session Vault inspection, Safe Mode allowlist, and Owner WhatsApp Alerts configuration.
 
 ## Quickstart
 
@@ -72,11 +81,11 @@ npm install
 npm run dev
 ```
 
-Open `http://localhost:3000` for the OrderDesk Command Center and `http://localhost:3000/settings` to connect WhatsApp via QR code or 8-digit pairing code.
+Open `http://localhost:3000` for Overview, `http://localhost:3000/desk` for the Order Desk Command Center, `http://localhost:3000/summary` for the Daily Summary, `http://localhost:3000/ledger` for Catalog, Credit & Purchase Bill Restock, and `http://localhost:3000/settings` to connect WhatsApp and configure Owner Alerts.
 
-### 5. Run Automated Verification & 5-Case Demo Suite
+### 5. Run Automated Verification & Demo Suite
 ```bash
 cd backend
-uv run pytest tests/
+uv run pytest tests/ -v
 uv run python scripts/run_demo_cases.py
 ```
