@@ -84,7 +84,7 @@ function formatBadge(fmt: string) {
   const label = fmt === "image" ? "photo" : fmt;
 
   return (
-    <span className="inline-flex items-center gap-1 rounded border border-zinc-300 bg-zinc-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-zinc-700">
+    <span className="inline-flex items-center gap-1 rounded border border-[#E2DFD7] bg-[#F7F6F2] px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-[#525651]">
       {icon} {label}
     </span>
   );
@@ -92,17 +92,17 @@ function formatBadge(fmt: string) {
 
 function statusPill(status: string) {
   const map: Record<string, string> = {
-    pending_approval: "border-amber-300 bg-[#fef9ee] text-[#92400e]",
-    approved: "border-[#b7d9c6] bg-[#eef6f1] text-[#14532d]",
-    held_credit: "border-red-300 bg-[#fef2f2] text-[#991b1b]",
-    needs_clarification: "border-stone-300 bg-stone-100 text-stone-800",
-    clarification_sent: "border-zinc-300 bg-zinc-100 text-zinc-800",
-    rejected: "border-zinc-300 bg-zinc-100 text-zinc-600",
+    pending_approval: "border-[#E6C999] bg-[#FAF3E6] text-[#9A5B13]",
+    approved: "border-[#B9D6C9] bg-[#ECF5F0] text-[#1B4D3E]",
+    held_credit: "border-red-300 bg-[#FEF2F2] text-[#991B1B]",
+    needs_clarification: "border-[#D8D3C8] bg-[#EFECE4] text-[#525651]",
+    clarification_sent: "border-[#E2DFD7] bg-[#F7F6F2] text-[#525651]",
+    rejected: "border-[#E2DFD7] bg-[#F7F6F2] text-[#525651]",
   };
   return (
     <span
-      className={`inline-flex items-center rounded border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
-        map[status] || "border-zinc-300 bg-zinc-100 text-zinc-700"
+      className={`inline-flex items-center rounded border px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wide ${
+        map[status] || "border-[#E2DFD7] bg-[#F7F6F2] text-[#525651]"
       }`}
     >
       {status.replace(/_/g, " ")}
@@ -121,6 +121,10 @@ export default function OrderDeskPage() {
   const [toast, setToast] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [showJson, setShowJson] = useState(false);
   const [copiedJson, setCopiedJson] = useState(false);
+  const [rightTab, setRightTab] = useState<"review" | "json">("review");
+  const [showDemoMenu, setShowDemoMenu] = useState(false);
+  const [showTraces, setShowTraces] = useState(false);
+  const [showTemplates, setShowTemplates] = useState(false);
 
   // Mobile/Tablet pane selector (< lg)
   const [mobilePane, setMobilePane] = useState<"threads" | "chat" | "agent">("chat");
@@ -136,6 +140,12 @@ export default function OrderDeskPage() {
   const [simFile, setSimFile] = useState<File | null>(null);
   const selectedIdRef = useRef<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 4500);
+    return () => clearTimeout(t);
+  }, [toast]);
 
   const loadAll = useCallback(async (focusThreadId?: string) => {
     try {
@@ -367,46 +377,61 @@ export default function OrderDeskPage() {
   const orderPct = Math.min(100 - usedPct, Math.round((orderTotal / safeCreditLimit) * 100));
 
   return (
-    <div className="flex min-h-dvh flex-col bg-[#f6f6f4] pb-20 text-zinc-900 md:pb-0 lg:h-dvh">
+    <div className="flex min-h-dvh flex-col bg-[#F7F6F2] pb-20 text-[#161816] md:pb-0 lg:h-dvh">
       <AppHeader health={health} onRefresh={() => loadAll()} />
 
-      {/* Demo Cases Strip */}
-      <div className="border-b border-zinc-200 bg-zinc-50">
-        <div className="mx-auto flex w-full max-w-[1680px] flex-wrap items-center justify-between gap-2 px-4 py-2 sm:px-6 lg:px-8">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="mr-1 inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-600">
-              <Zap className="h-3.5 w-3.5 text-zinc-700" /> Demo Cases:
-            </span>
-            {DEMO_CASES.map((dc) => {
-              const done = completedCases[dc.id];
-              const running = busyAction === dc.id;
-              return (
-                <button
-                  key={dc.id}
-                  disabled={busyAction !== null}
-                  onClick={() => handleDemoCase(dc.id)}
-                  title={dc.hint}
-                  className={`touch-target inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-medium transition disabled:opacity-50 ${
-                    done
-                      ? "border-[#b7d9c6] bg-[#eef6f1] text-[#14532d]"
-                      : "border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-100"
-                  }`}
-                >
-                  {done ? (
-                    <CheckCircle2 className="h-3 w-3 text-[#1f6f4a]" />
-                  ) : (
-                    <Play className="h-2.5 w-2.5 text-zinc-600" />
-                  )}
-                  {running ? "Running..." : dc.short}
-                </button>
-              );
-            })}
+      {/* Compact Demo Cases Bar */}
+      <div className="relative border-b border-[#E2DFD7] bg-[#EFECE4]/70">
+        <div className="mx-auto flex w-full max-w-[1680px] items-center justify-between gap-3 px-5 py-2 sm:px-8 lg:px-12">
+          <div className="relative flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setShowDemoMenu((v) => !v)}
+              className="touch-target inline-flex items-center gap-2 rounded-md border border-[#D4CFC4] bg-white px-3 py-1.5 text-xs font-semibold text-[#161816] transition hover:border-[#005588]"
+            >
+              <Zap className="h-3.5 w-3.5 text-[#005588]" />
+              <span>
+                Demo Scenarios ({Object.keys(completedCases).length}/{DEMO_CASES.length})
+              </span>
+            </button>
+
+            {showDemoMenu && (
+              <div className="absolute left-0 top-full z-30 mt-1.5 w-72 rounded-lg border border-[#D4CFC4] bg-white p-1.5">
+                {DEMO_CASES.map((dc) => {
+                  const done = completedCases[dc.id];
+                  const running = busyAction === dc.id;
+                  return (
+                    <button
+                      key={dc.id}
+                      disabled={busyAction !== null}
+                      onClick={() => {
+                        setShowDemoMenu(false);
+                        handleDemoCase(dc.id);
+                      }}
+                      className="flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-xs transition hover:bg-[#F7F6F2] disabled:opacity-50"
+                    >
+                      <div>
+                        <div className="font-semibold text-[#161816]">
+                          {running ? "Running..." : dc.short}
+                        </div>
+                        <div className="text-[10px] text-[#525651]">{dc.hint}</div>
+                      </div>
+                      {done ? (
+                        <CheckCircle2 className="h-4 w-4 shrink-0 text-[#1B4D3E]" />
+                      ) : (
+                        <Play className="h-3.5 w-3.5 shrink-0 text-[#005588]" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           <button
             disabled={busyAction !== null}
             onClick={handleRunAllCases}
-            className="touch-target inline-flex items-center gap-1.5 rounded-md bg-zinc-900 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-zinc-800 disabled:opacity-50"
+            className="touch-target inline-flex items-center gap-1.5 rounded-md bg-[#005588] px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-[#00446E] disabled:opacity-50"
           >
             <Sparkles className="h-3.5 w-3.5" />
             {busyAction === "run_all" ? "Running All 6..." : "Run Full 6-Case Demo"}
@@ -415,7 +440,7 @@ export default function OrderDeskPage() {
       </div>
 
       {/* Mobile/Tablet Pane Switcher (< lg) */}
-      <div className="grid grid-cols-3 gap-1 border-b border-zinc-200 bg-white p-2 lg:hidden">
+      <div className="grid grid-cols-3 gap-1 border-b border-[#E2DFD7] bg-white p-2 lg:hidden">
         {(
           [
             ["threads", `Threads (${threads.length})`],
@@ -427,10 +452,10 @@ export default function OrderDeskPage() {
             key={key}
             type="button"
             onClick={() => setMobilePane(key)}
-            className={`touch-target rounded-md border px-2 py-2 text-xs font-semibold ${
+            className={`touch-target rounded-md border px-2 py-2 text-xs font-semibold transition ${
               mobilePane === key
-                ? "border-zinc-900 bg-zinc-900 text-white"
-                : "border-zinc-200 bg-zinc-50 text-zinc-700"
+                ? "border-[#005588] bg-[#005588] text-white"
+                : "border-[#E2DFD7] bg-[#F7F6F2] text-[#525651]"
             }`}
           >
             {label}
@@ -440,15 +465,27 @@ export default function OrderDeskPage() {
 
       {toast && (
         <div
-          className={`flex items-center justify-between border-b px-4 py-2 text-xs font-medium sm:px-6 lg:px-8 ${
+          role="status"
+          aria-live="polite"
+          className={`animate-fade-up fixed bottom-20 right-4 z-50 flex max-w-md items-start gap-3 rounded-lg border px-4 py-3 text-xs font-medium shadow-sm md:bottom-5 md:right-5 ${
             toast.type === "ok"
-              ? "border-[#b7d9c6] bg-[#eef6f1] text-[#14532d]"
-              : "border-red-300 bg-[#fef2f2] text-[#991b1b]"
+              ? "border-[#B9D6C9] border-l-4 border-l-[#1B4D3E] bg-white text-[#161816]"
+              : "border-red-300 border-l-4 border-l-[#991B1B] bg-white text-[#991B1B]"
           }`}
         >
-          <span>{toast.text}</span>
-          <button onClick={() => setToast(null)} className="ml-3 shrink-0 text-[11px] underline">
-            Dismiss
+          {toast.type === "ok" ? (
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#1B4D3E]" />
+          ) : (
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#991B1B]" />
+          )}
+          <span className="flex-1 leading-relaxed">{toast.text}</span>
+          <button
+            type="button"
+            aria-label="Dismiss notification"
+            onClick={() => setToast(null)}
+            className="shrink-0 text-[#525651] transition hover:text-[#161816]"
+          >
+            <X className="h-3.5 w-3.5" />
           </button>
         </div>
       )}
@@ -459,21 +496,21 @@ export default function OrderDeskPage() {
         <aside
           className={`${
             mobilePane === "threads" ? "flex" : "hidden"
-          } lg:flex lg:col-span-3 flex-col border-r border-zinc-200 bg-white min-h-0`}
+          } lg:flex lg:col-span-3 flex-col border-r border-[#E2DFD7] bg-white min-h-0`}
         >
-          <div className="border-b border-zinc-200 p-3 space-y-2.5">
+          <div className="space-y-2.5 border-b border-[#E2DFD7] p-3.5">
             <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-zinc-400" />
+              <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-[#525651]" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search buyer or SKU..."
-                className="touch-target w-full rounded-md border border-zinc-300 bg-zinc-50 py-1.5 pl-8 pr-3 text-xs text-zinc-900 placeholder-zinc-400 focus:border-zinc-500 focus:outline-none"
+                className="touch-target w-full rounded-md border border-[#D4CFC4] bg-[#F7F6F2] py-1.5 pl-8 pr-3 text-xs text-[#161816] placeholder-[#8E928E] focus:border-[#005588] focus:bg-white focus:outline-none"
               />
             </div>
 
-            <div className="grid grid-cols-4 gap-1 rounded-md border border-zinc-200 bg-zinc-100 p-0.5 text-[10px] font-semibold">
+            <div className="grid grid-cols-4 gap-1 rounded-md border border-[#E2DFD7] bg-[#F1EFE9] p-0.5 text-[10px] font-semibold">
               {(
                 [
                   ["all", "All"],
@@ -487,8 +524,8 @@ export default function OrderDeskPage() {
                   onClick={() => setStatusFilter(key)}
                   className={`touch-target rounded py-1 transition ${
                     statusFilter === key
-                      ? "bg-white text-zinc-900 border border-zinc-200"
-                      : "text-zinc-600 hover:text-zinc-900"
+                      ? "border border-[#D4CFC4] bg-white text-[#161816]"
+                      : "text-[#525651] hover:text-[#161816]"
                   }`}
                 >
                   {label}
@@ -497,7 +534,7 @@ export default function OrderDeskPage() {
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto divide-y divide-zinc-200">
+          <div className="flex-1 divide-y divide-[#E2DFD7] overflow-y-auto">
             {filteredThreads.map((t) => {
               const active = t.id === selectedId;
               const bizName = t.customer?.business_name || t.title;
@@ -507,32 +544,38 @@ export default function OrderDeskPage() {
                   onClick={() => selectThread(t.id)}
                   className={`touch-target w-full px-3.5 py-3 text-left transition ${
                     active
-                      ? "bg-zinc-100 border-l-2 border-zinc-900"
-                      : "hover:bg-zinc-50"
+                      ? "border-l-2 border-l-[#005588] bg-[#EDF5FA]/60"
+                      : "hover:bg-[#F7F6F2]"
                   }`}
                 >
                   <div className="flex items-start gap-2.5">
-                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-zinc-300 bg-zinc-100 text-[11px] font-bold text-zinc-800">
+                    <div
+                      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border font-display text-[11px] font-bold ${
+                        active
+                          ? "border-[#005588] bg-[#005588] text-white"
+                          : "border-[#D4CFC4] bg-[#F1EFE9] text-[#161816]"
+                      }`}
+                    >
                       {initials(bizName)}
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-1.5">
-                        <span className="truncate text-xs font-semibold text-zinc-900">
+                        <span className="truncate text-xs font-semibold text-[#161816]">
                           {bizName}
                         </span>
                         {t.latest_message && formatBadge(t.latest_message.input_format)}
                       </div>
 
                       <div className="mt-1 flex flex-wrap items-center gap-1">
-                        <span className="rounded border border-zinc-200 bg-zinc-50 px-1.5 py-0.5 text-[10px] font-medium uppercase text-zinc-600">
+                        <span className="rounded border border-[#E2DFD7] bg-[#F7F6F2] px-1.5 py-0.5 font-mono text-[10px] font-medium uppercase text-[#525651]">
                           {t.latest_message?.detected_language || t.customer?.preferred_language || "hinglish"}
                         </span>
                         {t.latest_message?.gatekeeper_decision && (
                           <span
-                            className={`inline-flex items-center gap-0.5 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
+                            className={`inline-flex items-center gap-0.5 rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
                               t.latest_message.gatekeeper_decision === "CONTINUE_THREAD"
-                                ? "border-[#b7d9c6] bg-[#eef6f1] text-[#14532d]"
-                                : "border-zinc-200 bg-zinc-100 text-zinc-600"
+                                ? "border-[#B9D6C9] bg-[#ECF5F0] text-[#1B4D3E]"
+                                : "border-[#E2DFD7] bg-[#F1EFE9] text-[#525651]"
                             }`}
                           >
                             <GitBranch className="h-2.5 w-2.5" />
@@ -543,14 +586,14 @@ export default function OrderDeskPage() {
                         )}
                       </div>
 
-                      <p className="mt-1.5 line-clamp-2 text-[11px] leading-snug text-zinc-600">
+                      <p className="mt-1.5 line-clamp-2 text-[11px] leading-snug text-[#525651]">
                         {t.latest_message?.preview || t.summary}
                       </p>
 
                       <div className="mt-2 flex items-center justify-between">
                         {t.latest_order ? statusPill(t.latest_order.status) : <span />}
                         {t.latest_order && (
-                          <span className="text-xs font-bold text-zinc-900">
+                          <span className="font-mono text-xs font-bold tabular-nums text-[#161816]">
                             {formatCurrency(t.latest_order.total_amount)}
                           </span>
                         )}
@@ -561,7 +604,7 @@ export default function OrderDeskPage() {
               );
             })}
             {filteredThreads.length === 0 && (
-              <div className="p-6 text-center text-xs text-zinc-500">
+              <div className="p-6 text-center text-xs text-[#525651]">
                 No matching buyer threads.
               </div>
             )}
@@ -572,18 +615,18 @@ export default function OrderDeskPage() {
         <main
           className={`${
             mobilePane === "chat" ? "flex" : "hidden"
-          } lg:flex lg:col-span-4 flex-col border-r border-zinc-200 min-h-[60dvh] lg:min-h-0`}
+          } lg:flex lg:col-span-4 flex-col border-r border-[#E2DFD7] min-h-[60dvh] lg:min-h-0`}
         >
-          <div className="flex items-center justify-between border-b border-zinc-200 bg-white px-4 py-2.5">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-zinc-300 bg-zinc-100 text-xs font-bold text-zinc-800">
+          <div className="flex items-center justify-between border-b border-[#E2DFD7] bg-white px-4 py-3">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#1B4D3E] font-display text-xs font-bold text-white">
                 {initials(detail?.customer?.business_name || "KO")}
               </div>
               <div className="min-w-0">
-                <div className="truncate text-xs font-bold text-zinc-900">
+                <div className="truncate font-display text-xs font-bold text-[#161816]">
                   {detail?.customer?.business_name || "Select a Buyer Thread"}
                 </div>
-                <div className="truncate text-[11px] text-zinc-500">
+                <div className="truncate font-mono text-[10px] text-[#525651]">
                   {detail?.customer?.name} · {detail?.customer?.city} · {detail?.customer?.phone_jid}
                 </div>
               </div>
@@ -597,10 +640,10 @@ export default function OrderDeskPage() {
                 {m.direction === "inbound" && m.gatekeeper_decision && (
                   <div className="flex justify-center">
                     <span
-                      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-semibold ${
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[10px] font-semibold ${
                         m.gatekeeper_decision === "CONTINUE_THREAD"
-                          ? "border-[#b7d9c6] bg-[#eef6f1] text-[#14532d]"
-                          : "border-zinc-300 bg-white text-zinc-700"
+                          ? "border-[#B9D6C9] bg-[#ECF5F0] text-[#1B4D3E]"
+                          : "border-[#D4CFC4] bg-white text-[#525651]"
                       }`}
                     >
                       <GitBranch className="h-2.5 w-2.5" />
@@ -616,27 +659,27 @@ export default function OrderDeskPage() {
                   }`}
                 >
                   <div
-                    className={`max-w-[92%] rounded-xl px-3.5 py-2.5 text-xs border ${
+                    className={`max-w-[92%] rounded-xl border px-3.5 py-2.5 text-xs ${
                       m.direction === "outbound"
-                        ? "bg-[#e7f3ec] border-[#b7d9c6] text-zinc-900"
-                        : "bg-white border-zinc-200 text-zinc-900"
+                        ? "border-[#B9D6C9] bg-[#DCF2E6] text-[#161816]"
+                        : "border-[#DED9CE] bg-white text-[#161816]"
                     }`}
                   >
-                    <div className="mb-1.5 flex items-center justify-between gap-2 text-[10px] text-zinc-500">
+                    <div className="mb-1.5 flex items-center justify-between gap-2 text-[10px] text-[#525651]">
                       <div className="flex items-center gap-1.5">
                         {formatBadge(m.input_format)}
-                        <span className="rounded border border-zinc-200 bg-zinc-50 px-1.5 py-0.5 uppercase text-zinc-600">
+                        <span className="rounded border border-[#E2DFD7] bg-[#F7F6F2] px-1.5 py-0.5 font-mono uppercase text-[#525651]">
                           {m.detected_language}
                         </span>
                       </div>
-                      <span>
+                      <span className="font-mono">
                         {new Date(m.created_at).toLocaleTimeString([], {
                           hour: "2-digit",
                           minute: "2-digit",
                         })}
                       </span>
                     </div>
-                    <p className="whitespace-pre-wrap leading-relaxed text-[13px] text-zinc-900">
+                    <p className="whitespace-pre-wrap text-[13px] leading-relaxed text-[#161816]">
                       {m.normalized_text}
                     </p>
                   </div>
@@ -648,26 +691,31 @@ export default function OrderDeskPage() {
           {/* Interactive Multimodal Composer */}
           <form
             onSubmit={handleSimulateSubmit}
-            className="border-t border-zinc-200 bg-white p-3 space-y-2"
+            className="space-y-2 border-t border-[#E2DFD7] bg-white p-3.5"
           >
-            <div className="flex flex-wrap gap-1">
-              {QUICK_PROMPTS.map((qp, i) => (
-                <button
-                  key={i}
-                  type="button"
-                  onClick={() => setSimText(qp)}
-                  className="truncate max-w-[200px] rounded border border-zinc-200 bg-zinc-50 px-2 py-1 text-[10px] text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900"
-                >
-                  &ldquo;{qp}&rdquo;
-                </button>
-              ))}
-            </div>
+            {showTemplates && (
+              <div className="flex flex-wrap gap-1.5 pb-1">
+                {QUICK_PROMPTS.map((qp, i) => (
+                  <button
+                    key={i}
+                    type="button"
+                    onClick={() => {
+                      setSimText(qp);
+                      setShowTemplates(false);
+                    }}
+                    className="max-w-[220px] truncate rounded border border-[#E2DFD7] bg-[#F7F6F2] px-2.5 py-1 text-[11px] text-[#525651] transition hover:border-[#005588] hover:bg-[#EDF5FA] hover:text-[#161816]"
+                  >
+                    &ldquo;{qp}&rdquo;
+                  </button>
+                ))}
+              </div>
+            )}
 
             <div className="flex flex-col gap-2 sm:flex-row">
               <select
                 value={simBuyer}
                 onChange={(e) => setSimBuyer(e.target.value)}
-                className="touch-target flex-1 rounded-md border border-zinc-300 bg-white px-2.5 py-1.5 text-xs text-zinc-900"
+                className="touch-target flex-1 rounded-md border border-[#D4CFC4] bg-white px-2.5 py-1.5 text-xs text-[#161816] focus:border-[#005588] focus:outline-none"
               >
                 {customers.length > 0 ? (
                   customers.map((c) => (
@@ -695,19 +743,30 @@ export default function OrderDeskPage() {
               <select
                 value={simFormat}
                 onChange={(e) => setSimFormat(e.target.value)}
-                className="touch-target rounded-md border border-zinc-300 bg-white px-2.5 py-1.5 text-xs text-zinc-900"
+                className="touch-target rounded-md border border-[#D4CFC4] bg-white px-2.5 py-1.5 text-xs text-[#161816] focus:border-[#005588] focus:outline-none"
               >
                 <option value="text">Text</option>
                 <option value="voice">Voice (.ogg/.wav)</option>
                 <option value="image">Chit Photo</option>
                 <option value="pdf">PDF PO</option>
               </select>
+              <button
+                type="button"
+                onClick={() => setShowTemplates((v) => !v)}
+                className={`touch-target rounded-md border px-2.5 py-1.5 text-[11px] font-medium transition ${
+                  showTemplates
+                    ? "border-[#005588] bg-[#EDF5FA] text-[#005588]"
+                    : "border-[#D4CFC4] bg-[#F7F6F2] text-[#525651] hover:text-[#161816]"
+                }`}
+              >
+                Templates
+              </button>
             </div>
 
             <div className="flex items-center gap-2">
               <label
                 title="Attach audio, photo, or PDF"
-                className="touch-target flex cursor-pointer items-center justify-center rounded-md border border-zinc-300 bg-zinc-50 px-2.5 py-2 text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900"
+                className="touch-target flex cursor-pointer items-center justify-center rounded-md border border-[#D4CFC4] bg-[#F7F6F2] px-2.5 py-2 text-[#525651] transition hover:border-[#005588] hover:text-[#161816]"
               >
                 <Paperclip className="h-4 w-4" />
                 <input
@@ -725,7 +784,7 @@ export default function OrderDeskPage() {
                     setSimFile(null);
                     if (fileInputRef.current) fileInputRef.current.value = "";
                   }}
-                  className="touch-target inline-flex items-center gap-1 rounded-md border border-zinc-300 bg-zinc-100 px-2 py-2 text-[11px] text-zinc-700 hover:bg-zinc-200"
+                  className="touch-target inline-flex items-center gap-1 rounded-md border border-[#D4CFC4] bg-[#EFECE4] px-2 py-2 text-[11px] text-[#161816] hover:bg-[#E2DFD7]"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
@@ -739,12 +798,12 @@ export default function OrderDeskPage() {
                     ? `Attached: ${simFile.name} (optional caption...)`
                     : "Send Hinglish/Marathi order or follow-up..."
                 }
-                className="touch-target flex-1 rounded-md border border-zinc-300 bg-white px-3 py-2 text-xs text-zinc-900 placeholder-zinc-400 focus:border-zinc-600 focus:outline-none"
+                className="touch-target flex-1 rounded-md border border-[#D4CFC4] bg-white px-3 py-2 text-xs text-[#161816] placeholder-[#8E928E] focus:border-[#005588] focus:outline-none"
               />
               <button
                 type="submit"
                 disabled={busyAction === "simulate"}
-                className="touch-target inline-flex items-center gap-1.5 rounded-md bg-zinc-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-50"
+                className="touch-target inline-flex items-center gap-1.5 rounded-md bg-[#005588] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#00446E] disabled:opacity-50"
               >
                 <Send className="h-3.5 w-3.5" /> Send
               </button>
@@ -752,214 +811,298 @@ export default function OrderDeskPage() {
           </form>
         </main>
 
-        {/* RIGHT PANE: Agent Decision Intelligence & Approval */}
+        {/* RIGHT PANE: Agent Decision Intelligence & Sticky Approval Dock */}
         <section
           className={`${
             mobilePane === "agent" ? "flex" : "hidden"
-          } lg:flex lg:col-span-5 flex-col overflow-y-auto bg-[#f6f6f4] p-4 space-y-3.5 min-h-0`}
+          } lg:flex lg:col-span-5 flex-col bg-[#F7F6F2] min-h-0`}
         >
           {!latestOrder ? (
-            <div className="flex h-full items-center justify-center text-xs text-zinc-500">
-              Select a buyer thread or click a Demo Case above to inspect the full SIE + Gemini pipeline.
+            <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
+              <div className="font-display text-base font-semibold text-[#161816]">
+                No order selected
+              </div>
+              <p className="max-w-xs text-xs leading-relaxed text-[#525651]">
+                Select a buyer thread on the left or run a demo scenario to inspect SKU matching,
+                credit rules, and SIE Guard verification.
+              </p>
+              <button
+                type="button"
+                disabled={busyAction !== null}
+                onClick={() => handleDemoCase("case1_hinglish_text")}
+                className="mt-1 inline-flex items-center gap-1.5 rounded-md bg-[#005588] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#00446E] disabled:opacity-50"
+              >
+                <Play className="h-3.5 w-3.5" /> Run Case 1 (Hinglish Text)
+              </button>
             </div>
           ) : (
             <>
-              <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-zinc-200 bg-white p-2.5">
-                {(detail?.traces || []).map((tr, i) => (
-                  <React.Fragment key={tr.id}>
-                    <div className="rounded border border-zinc-200 bg-zinc-50 px-2 py-1 text-[10px]">
-                      <div className="font-semibold text-zinc-900">{tr.step_name}</div>
-                      <div className="text-zinc-500">
-                        {tr.provider} · {tr.latency_ms}ms
-                      </div>
-                    </div>
-                    {i < (detail?.traces.length || 0) - 1 && (
-                      <span className="text-zinc-400">→</span>
-                    )}
-                  </React.Fragment>
-                ))}
-              </div>
-
-              <div className="rounded-lg border border-zinc-200 bg-white p-3.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-zinc-700">
-                    <GitBranch className="h-3.5 w-3.5" /> Context Gatekeeper Agent
-                  </span>
-                  <span
-                    className={`rounded border px-2 py-0.5 text-[11px] font-bold ${
-                      latestInbound?.gatekeeper_decision === "CONTINUE_THREAD"
-                        ? "border-[#b7d9c6] bg-[#eef6f1] text-[#14532d]"
-                        : "border-zinc-300 bg-zinc-100 text-zinc-800"
+              {/* Top Tab & Gatekeeper Summary Bar */}
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2DFD7] bg-white px-4 py-2.5">
+                <div className="flex items-center gap-4 text-xs font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => setRightTab("review")}
+                    className={`relative py-1 transition ${
+                      rightTab === "review"
+                        ? "text-[#161816] after:absolute after:bottom-0 after:left-0 after:right-0 after:h-[2px] after:bg-[#005588]"
+                        : "text-[#525651] hover:text-[#161816]"
                     }`}
                   >
+                    Order Review
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRightTab("json")}
+                    className={`relative py-1 transition ${
+                      rightTab === "json"
+                        ? "text-[#161816] after:absolute after:bottom-0 after:left-0 after:right-0 after:h-[2px] after:bg-[#005588]"
+                        : "text-[#525651] hover:text-[#161816]"
+                    }`}
+                  >
+                    Raw JSON
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 font-mono text-[10px] font-semibold ${
+                      latestInbound?.gatekeeper_decision === "CONTINUE_THREAD"
+                        ? "border-[#B9D6C9] bg-[#ECF5F0] text-[#1B4D3E]"
+                        : "border-[#D4CFC4] bg-[#F1EFE9] text-[#161816]"
+                    }`}
+                  >
+                    <GitBranch className="h-3 w-3" />
                     {latestInbound?.gatekeeper_decision || "NEW_CHAT"} ·{" "}
                     {Math.round((latestInbound?.gatekeeper_confidence || 0.9) * 100)}%
                   </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowTraces((v) => !v)}
+                    className="rounded border border-[#E2DFD7] bg-[#F7F6F2] px-2 py-0.5 font-mono text-[10px] font-medium text-[#525651] hover:text-[#161816]"
+                  >
+                    {showTraces ? "Hide Traces" : `Traces (${detail?.traces?.length || 0})`}
+                  </button>
                 </div>
-                <p className="mt-1.5 text-xs leading-relaxed text-zinc-600">
-                  {latestInbound?.gatekeeper_reason ||
-                    "Evaluated thread continuity before injecting conversation context."}
-                </p>
               </div>
 
-              <div className="rounded-lg border border-zinc-200 bg-white p-3.5 space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-700">
-                    SIE Embeddings + Reranker Match
-                  </span>
-                  <span className="text-sm font-extrabold text-zinc-900">
-                    {formatCurrency(latestOrder.total_amount)}
-                  </span>
-                </div>
-
-                {(latestOrder.structured_json.items || []).map((item, idx) => (
-                  <div
-                    key={idx}
-                    className="rounded-md border border-zinc-200 bg-zinc-50 p-2.5 text-xs"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-[11px] text-zinc-600">
-                        &ldquo;{item.raw_name}&rdquo; × {item.qty}
-                      </span>
-                      <span
-                        className={`font-bold ${
-                          item.status === "matched" ? "text-[#1f6f4a]" : "text-[#92400e]"
-                        }`}
-                      >
-                        {Math.round((item.confidence || 0) * 100)}% match
-                      </span>
-                    </div>
-
-                    {item.status === "matched" ? (
-                      <div className="mt-1 flex items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <span className="font-mono text-[11px] font-bold text-zinc-900">
-                            {item.sku_code}
-                          </span>{" "}
-                          <span className="text-zinc-700">{item.name}</span>
-                          {item.fill_status === "partial_fill" && (
-                            <span className="ml-1.5 rounded border border-amber-300 bg-[#fef9ee] px-1.5 py-0.5 text-[10px] text-[#92400e]">
-                              Partial: {item.filled_qty}/{item.qty}
-                            </span>
+              {/* Scrollable Middle Inspection Area */}
+              <div className="flex-1 space-y-3.5 overflow-y-auto p-4">
+                {showTraces && (
+                  <div className="space-y-2.5 rounded-lg border border-[#E2DFD7] bg-white p-3.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(detail?.traces || []).map((tr, i) => (
+                        <React.Fragment key={tr.id}>
+                          <div className="rounded border border-[#E2DFD7] bg-[#F7F6F2] px-2 py-1 text-[10px]">
+                            <div className="font-semibold text-[#161816]">{tr.step_name}</div>
+                            <div className="font-mono text-[#525651]">
+                              {tr.provider} · {tr.latency_ms}ms
+                            </div>
+                          </div>
+                          {i < (detail?.traces.length || 0) - 1 && (
+                            <span className="text-[#8E928E]">→</span>
                           )}
-                        </div>
-                        <span className="shrink-0 font-bold text-zinc-900">
-                          {formatCurrency(item.line_total || 0)}
+                        </React.Fragment>
+                      ))}
+                    </div>
+                    <p className="text-[11px] leading-relaxed text-[#525651]">
+                      {latestInbound?.gatekeeper_reason ||
+                        "Evaluated thread continuity before injecting conversation context."}
+                    </p>
+                  </div>
+                )}
+
+                {rightTab === "review" ? (
+                  <>
+                    <div className="space-y-2.5 rounded-lg border border-[#E2DFD7] bg-white p-4">
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-[#525651]">
+                          SIE Embeddings + Reranker Match
+                        </span>
+                        <span className="font-display text-base font-bold tabular-nums text-[#161816]">
+                          {formatCurrency(latestOrder.total_amount)}
                         </span>
                       </div>
-                    ) : (
-                      <div className="mt-1.5 space-y-2">
-                        <div className="flex items-start gap-1.5 text-[#92400e]">
-                          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                          <span>Ask instead of guessing: {item.clarification_question}</span>
-                        </div>
-                        {latestOrder.status !== "approved" && latestOrder.status !== "rejected" && (
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            {(item.candidates || []).map((cand) => (
-                              <button
-                                key={cand.sku_code}
-                                type="button"
-                                disabled={busyAction !== null}
-                                onClick={() => handleResolveCandidate(idx, cand.sku_code, item.qty)}
-                                className="rounded border border-zinc-300 bg-white px-2 py-1 text-[10px] font-semibold text-zinc-800 hover:border-[#1f6f4a] hover:bg-[#eef6f1] hover:text-[#14532d] disabled:opacity-40"
-                              >
-                                Use {cand.sku_code} ({Math.round(cand.confidence * 100)}%)
-                              </button>
-                            ))}
-                            {catalog.length > 0 && (
-                              <select
-                                defaultValue=""
-                                disabled={busyAction !== null}
-                                onChange={(e) => {
-                                  if (e.target.value) {
-                                    handleResolveCandidate(idx, e.target.value, item.qty);
-                                    e.target.value = "";
-                                  }
-                                }}
-                                className="rounded border border-zinc-300 bg-white px-2 py-1 text-[10px] text-zinc-700"
-                              >
-                                <option value="">Pick any SKU...</option>
-                                {catalog.map((s) => (
-                                  <option key={s.sku_code} value={s.sku_code}>
-                                    {s.sku_code} — {s.name}
-                                  </option>
-                                ))}
-                              </select>
-                            )}
+
+                      {(latestOrder.structured_json.items || []).map((item, idx) => (
+                        <div
+                          key={idx}
+                          className="rounded-md border border-[#E2DFD7] bg-[#F7F6F2] p-3 text-xs"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-mono text-[11px] text-[#525651]">
+                              &ldquo;{item.raw_name}&rdquo; × {item.qty}
+                            </span>
+                            <span
+                              className={`font-mono font-bold tabular-nums ${
+                                item.status === "matched" ? "text-[#1B4D3E]" : "text-[#9A5B13]"
+                              }`}
+                            >
+                              {Math.round((item.confidence || 0) * 100)}% match
+                            </span>
                           </div>
-                        )}
-                      </div>
-                    )}
 
-                    <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-zinc-200">
-                      <div
-                        className={`h-full transition-all ${
-                          item.status === "matched" ? "bg-[#1f6f4a]" : "bg-[#b45309]"
-                        }`}
-                        style={{ width: `${Math.round((item.confidence || 0) * 100)}%` }}
-                      />
+                          {item.status === "matched" ? (
+                            <div className="mt-1 flex items-center justify-between gap-2">
+                              <div className="min-w-0">
+                                <span className="font-mono text-[11px] font-bold text-[#005588]">
+                                  {item.sku_code}
+                                </span>{" "}
+                                <span className="text-[#161816]">{item.name}</span>
+                                {item.fill_status === "partial_fill" && (
+                                  <span className="ml-1.5 rounded border border-[#E6C999] bg-[#FAF3E6] px-1.5 py-0.5 font-mono text-[10px] text-[#9A5B13]">
+                                    Partial: {item.filled_qty}/{item.qty}
+                                  </span>
+                                )}
+                              </div>
+                              <span className="shrink-0 font-mono font-bold tabular-nums text-[#161816]">
+                                {formatCurrency(item.line_total || 0)}
+                              </span>
+                            </div>
+                          ) : (
+                            <div className="mt-1.5 space-y-2">
+                              <div className="flex items-start gap-1.5 text-[#9A5B13]">
+                                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                                <span>Ask instead of guessing: {item.clarification_question}</span>
+                              </div>
+                              {latestOrder.status !== "approved" &&
+                                latestOrder.status !== "rejected" && (
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    {(item.candidates || []).map((cand) => (
+                                      <button
+                                        key={cand.sku_code}
+                                        type="button"
+                                        disabled={busyAction !== null}
+                                        onClick={() =>
+                                          handleResolveCandidate(idx, cand.sku_code, item.qty)
+                                        }
+                                        className="rounded border border-[#D4CFC4] bg-white px-2 py-1 font-mono text-[10px] font-semibold text-[#161816] transition hover:border-[#1B4D3E] hover:bg-[#ECF5F0] hover:text-[#1B4D3E] disabled:opacity-40"
+                                      >
+                                        Use {cand.sku_code} ({Math.round(cand.confidence * 100)}%)
+                                      </button>
+                                    ))}
+                                    {catalog.length > 0 && (
+                                      <select
+                                        defaultValue=""
+                                        disabled={busyAction !== null}
+                                        onChange={(e) => {
+                                          if (e.target.value) {
+                                            handleResolveCandidate(idx, e.target.value, item.qty);
+                                            e.target.value = "";
+                                          }
+                                        }}
+                                        className="rounded border border-[#D4CFC4] bg-white px-2 py-1 text-[10px] text-[#161816]"
+                                      >
+                                        <option value="">Pick any SKU...</option>
+                                        {catalog.map((s) => (
+                                          <option key={s.sku_code} value={s.sku_code}>
+                                            {s.sku_code} — {s.name}
+                                          </option>
+                                        ))}
+                                      </select>
+                                    )}
+                                  </div>
+                                )}
+                            </div>
+                          )}
+
+                          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[#E2DFD7]">
+                            <div
+                              className={`h-full transition-all duration-500 ${
+                                item.status === "matched" ? "bg-[#1B4D3E]" : "bg-[#9A5B13]"
+                              }`}
+                              style={{ width: `${Math.round((item.confidence || 0) * 100)}%` }}
+                            />
+                          </div>
+                        </div>
+                      ))}
                     </div>
+
+                    <div className="space-y-2 rounded-lg border border-[#E2DFD7] bg-white p-4 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-[#525651]">
+                          Rules &amp; Credit Utilization
+                        </span>
+                        <span className="font-mono text-[11px] text-[#525651]">
+                          Limit {formatCurrency(creditLimit)} · Avail{" "}
+                          <strong className="text-[#161816]">
+                            {formatCurrency(Math.max(0, creditLimit - outstanding))}
+                          </strong>
+                        </span>
+                      </div>
+
+                      <div className="flex h-2 w-full overflow-hidden rounded-full bg-[#EFECE4]">
+                        <div
+                          className="bg-[#525651]"
+                          style={{ width: `${usedPct}%` }}
+                          title={`Existing Outstanding: ${formatCurrency(outstanding)}`}
+                        />
+                        <div
+                          className={
+                            latestOrder.status === "held_credit" ? "bg-[#991B1B]" : "bg-[#005588]"
+                          }
+                          style={{ width: `${orderPct}%` }}
+                          title={`This Order: ${formatCurrency(orderTotal)}`}
+                        />
+                      </div>
+                      <p className="text-[#525651]">{latestOrder.rule_explanation}</p>
+                    </div>
+                  </>
+                ) : (
+                  <div className="space-y-3 rounded-lg border border-[#E2DFD7] bg-white p-4 text-xs">
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-[#525651]">
+                        Structured Order JSON
+                      </span>
+                      <button
+                        onClick={copyJson}
+                        className="touch-target inline-flex items-center gap-1 text-[11px] font-medium text-[#525651] hover:text-[#161816]"
+                      >
+                        {copiedJson ? (
+                          <>
+                            <Check className="h-3.5 w-3.5 text-[#1B4D3E]" /> Copied
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-3.5 w-3.5" /> Copy JSON
+                          </>
+                        )}
+                      </button>
+                    </div>
+                    <pre className="max-h-[420px] overflow-auto rounded-md bg-[#161816] p-4 font-mono text-[11px] leading-relaxed text-[#F7F6F2]">
+                      {JSON.stringify(latestOrder.structured_json, null, 2)}
+                    </pre>
                   </div>
-                ))}
+                )}
               </div>
 
-              <div className="rounded-lg border border-zinc-200 bg-white p-3.5 text-xs space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-700">
-                    Rules & Credit Utilization
-                  </span>
-                  <span className="text-[11px] text-zinc-600">
-                    Limit {formatCurrency(creditLimit)} · Avail{" "}
-                    <strong className="text-zinc-900">
-                      {formatCurrency(Math.max(0, creditLimit - outstanding))}
-                    </strong>
-                  </span>
-                </div>
-
-                <div className="h-2 w-full overflow-hidden rounded-full bg-zinc-200 flex">
-                  <div
-                    className="bg-zinc-500"
-                    style={{ width: `${usedPct}%` }}
-                    title={`Existing Outstanding: ${formatCurrency(outstanding)}`}
-                  />
-                  <div
-                    className={
-                      latestOrder.status === "held_credit" ? "bg-[#991b1b]" : "bg-[#1f6f4a]"
-                    }
-                    style={{ width: `${orderPct}%` }}
-                    title={`This Order: ${formatCurrency(orderTotal)}`}
-                  />
-                </div>
-                <p className="text-zinc-700">{latestOrder.rule_explanation}</p>
-              </div>
-
-              <div className="rounded-lg border border-zinc-200 bg-white p-3.5 space-y-2.5">
+              {/* Sticky Bottom Reply & Approve Dock */}
+              <div className="space-y-2.5 border-t border-[#E2DFD7] bg-white p-4">
                 <div className="flex items-center justify-between">
-                  <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-zinc-700">
+                  <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-bold uppercase tracking-wider text-[#525651]">
                     {latestOrder.guard_status === "PASS" ? (
-                      <ShieldCheck className="h-4 w-4 text-[#1f6f4a]" />
+                      <ShieldCheck className="h-4 w-4 text-[#1B4D3E]" />
                     ) : (
-                      <ShieldAlert className="h-4 w-4 text-[#991b1b]" />
+                      <ShieldAlert className="h-4 w-4 text-[#991B1B]" />
                     )}
-                    SIE Guard & Multilingual WhatsApp Reply
+                    SIE Guard &amp; WhatsApp Reply
                   </span>
                   <span
-                    className={`rounded border px-2 py-0.5 text-[10px] font-bold ${
+                    className={`rounded border px-2 py-0.5 font-mono text-[10px] font-bold ${
                       latestOrder.guard_status === "PASS"
-                        ? "border-[#b7d9c6] bg-[#eef6f1] text-[#14532d]"
-                        : "border-red-300 bg-[#fef2f2] text-[#991b1b]"
+                        ? "border-[#B9D6C9] bg-[#ECF5F0] text-[#1B4D3E]"
+                        : "border-red-300 bg-[#FEF2F2] text-[#991B1B]"
                     }`}
                   >
                     {latestOrder.guard_status}
                   </span>
                 </div>
-                <p className="text-[11px] text-zinc-500">{latestOrder.guard_reason}</p>
 
                 <textarea
-                  rows={3}
+                  rows={2}
                   value={replyDraft}
                   onChange={(e) => setReplyDraft(e.target.value)}
-                  className="w-full rounded-md border border-zinc-300 bg-zinc-50 p-2.5 text-xs text-zinc-900 focus:border-zinc-600 focus:outline-none"
+                  className="w-full rounded-md border border-[#D4CFC4] bg-[#F7F6F2] p-2.5 text-xs text-[#161816] focus:border-[#005588] focus:bg-white focus:outline-none"
                 />
 
                 <div className="flex flex-wrap items-center gap-2">
@@ -970,7 +1113,7 @@ export default function OrderDeskPage() {
                       latestOrder.status === "rejected"
                     }
                     onClick={handleApprove}
-                    className="touch-target inline-flex flex-1 items-center justify-center gap-1.5 rounded-md bg-[#1f6f4a] px-3 py-2 text-xs font-semibold text-white transition hover:bg-[#195a3c] disabled:opacity-40"
+                    className="touch-target inline-flex flex-1 items-center justify-center gap-1.5 rounded-md bg-[#1B4D3E] px-3 py-2 text-xs font-semibold text-white transition hover:bg-[#143B2F] disabled:opacity-40"
                   >
                     <CheckCircle2 className="h-4 w-4" />
                     {latestOrder.status === "approved"
@@ -984,46 +1127,11 @@ export default function OrderDeskPage() {
                   <button
                     disabled={busyAction !== null || latestOrder.status === "approved"}
                     onClick={handleReject}
-                    className="touch-target inline-flex items-center gap-1 rounded-md border border-red-300 bg-[#fef2f2] px-3 py-2 text-xs font-semibold text-[#991b1b] hover:bg-red-100 disabled:opacity-40"
+                    className="touch-target inline-flex items-center gap-1 rounded-md border border-red-300 bg-[#FEF2F2] px-3 py-2 text-xs font-semibold text-[#991B1B] transition hover:bg-red-100 disabled:opacity-40"
                   >
                     <XCircle className="h-4 w-4" /> Reject
                   </button>
                 </div>
-              </div>
-
-              <div className="rounded-lg border border-zinc-200 bg-white p-3.5 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-700">
-                    Structured Order JSON
-                  </span>
-                  <div className="flex items-center gap-3">
-                    <button
-                      onClick={copyJson}
-                      className="touch-target inline-flex items-center gap-1 text-[11px] text-zinc-600 hover:text-zinc-900"
-                    >
-                      {copiedJson ? (
-                        <>
-                          <Check className="h-3 w-3 text-[#1f6f4a]" /> Copied
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="h-3 w-3" /> Copy
-                        </>
-                      )}
-                    </button>
-                    <button
-                      onClick={() => setShowJson((v) => !v)}
-                      className="touch-target text-[11px] font-medium text-zinc-900 underline"
-                    >
-                      {showJson ? "Hide JSON" : "Expand JSON"}
-                    </button>
-                  </div>
-                </div>
-                {showJson && (
-                  <pre className="mt-2 max-h-64 overflow-auto rounded-md border border-zinc-200 bg-zinc-50 p-3 text-[11px] text-zinc-800">
-                    {JSON.stringify(latestOrder.structured_json, null, 2)}
-                  </pre>
-                )}
               </div>
             </>
           )}
