@@ -1,4 +1,5 @@
 import base64
+import binascii
 from pathlib import Path
 from typing import Any, Optional
 import httpx
@@ -18,6 +19,7 @@ from app.db.models import (
     SkuCatalog,
     WhatsAppAuthSession,
 )
+from app.services.daily_summary import build_daily_summary
 from app.services.gemini_client import gemini_service
 from app.services.order_agent import approve_and_commit_order, process_inbound_message
 from app.services.sie_client import sie_service
@@ -73,7 +75,10 @@ async def health_check():
 
 @router.post("/ingest/whatsapp")
 async def ingest_whatsapp(payload: WhatsAppIngestPayload, db: AsyncSession = Depends(get_db)):
-    media_bytes = base64.b64decode(payload.media_base64) if payload.media_base64 else None
+    try:
+        media_bytes = base64.b64decode(payload.media_base64, validate=True) if payload.media_base64 else None
+    except (binascii.Error, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid media_base64 payload: {exc}")
     result = await process_inbound_message(
         db,
         phone_jid=payload.phone_jid,
@@ -367,12 +372,32 @@ async def reject_order(order_id: str, db: AsyncSession = Depends(get_db)):
     order = await db.get(Order, order_id)
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
+    if order.status == "approved":
+        raise HTTPException(status_code=400, detail="Cannot reject an already approved order")
     order.status = "rejected"
     thread = await db.get(ConversationThread, order.thread_id)
     if thread:
         thread.status = "closed"
     await db.commit()
     return {"order_id": order.id, "status": order.status}
+
+
+@router.get("/daily-summary")
+async def get_daily_summary(
+    date: Optional[str] = None,
+    tz_offset_minutes: int = 330,
+    scope: str = "day",
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        return await build_daily_summary(
+            db,
+            target_date=date,
+            tz_offset_minutes=tz_offset_minutes,
+            scope=scope,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid date format (expected YYYY-MM-DD): {exc}")
 
 
 @router.get("/catalog")

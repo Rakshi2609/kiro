@@ -68,7 +68,10 @@ class SIEService:
                 scores_raw = res.get("scores", []) if isinstance(res, dict) else getattr(res, "scores", [])
                 parsed: list[tuple[int, float]] = []
                 for entry in scores_raw:
-                    idx = int(entry.get("index", entry.get("item_id", "0").replace("item-", "")))
+                    raw_idx = entry.get("index", entry.get("item_id", entry.get("id", "0")))
+                    idx = int(str(raw_idx).replace("item-", ""))
+                    if idx < 0 or idx >= len(candidate_texts):
+                        continue
                     raw_s = float(entry.get("score", 0.0))
                     # Normalize logit-like scores via sigmoid if outside [0, 1]
                     if raw_s < 0 or raw_s > 1:
@@ -169,7 +172,10 @@ class SIEService:
                     max_tokens=80,
                     temperature=0.0,
                 )
-                out = comp.choices[0].message.content.strip()
+                content = comp.choices[0].message.content if comp.choices else None
+                if not content:
+                    raise ValueError("Empty guard response")
+                out = content.strip()
                 is_unsafe = out.upper().startswith("UNSAFE")
                 return (
                     "BLOCKED" if is_unsafe else "PASS",

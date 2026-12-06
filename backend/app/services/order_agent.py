@@ -198,13 +198,17 @@ async def process_inbound_message(
         media_mime=media_mime,
         thread_context=gate.injected_context,
     )
+    if not isinstance(extracted, dict):
+        extracted = {"items": extracted if isinstance(extracted, list) else []}
     if not extracted.get("items") and transcript_hint:
         extracted, ext_prov, ext_ms = gemini_service.extract_order_multimodal(
             text=transcript_hint,
             thread_context=gate.injected_context,
         )
+        if not isinstance(extracted, dict):
+            extracted = {"items": []}
 
-    final_text = extracted.get("transcript_or_ocr") or gate_input_text
+    final_text = str(extracted.get("transcript_or_ocr") or gate_input_text)
     detected_lang = extracted.get("detected_language") or customer.preferred_language
     inbound_msg.normalized_text = final_text
     inbound_msg.detected_language = detected_lang
@@ -231,8 +235,13 @@ async def process_inbound_message(
     order_total = 0.0
 
     for item in raw_items:
+        if not isinstance(item, dict):
+            continue
         raw_name = str(item.get("raw_name", "")).strip()
-        qty = max(1, int(item.get("qty", 1) or 1))
+        try:
+            qty = max(1, int(float(item.get("qty", 1) or 1)))
+        except (TypeError, ValueError):
+            qty = 1
         unit = str(item.get("unit", "unit"))
         if not raw_name:
             continue
@@ -297,9 +306,15 @@ async def process_inbound_message(
         rule_explanation = "; ".join(rule_reasons)
     else:
         order_status = "pending_approval"
+        matched_only = [m for m in matched_lines if m.get("status") == "matched"]
+        all_oos = bool(matched_only) and all(m.get("fill_status") == "out_of_stock" for m in matched_only)
+        stock_summary = (
+            "Requested items are currently out of stock."
+            if all_oos
+            else ("Partial stock applied." if stock_notes else "All items in stock.")
+        )
         rule_reasons.append(
-            f"Within credit limit (Rs. {available_credit:,.0f} available). "
-            + ("Partial stock applied." if stock_notes else "All items in stock.")
+            f"Within credit limit (Rs. {available_credit:,.0f} available). {stock_summary}"
         )
         rule_explanation = "; ".join(rule_reasons)
 
@@ -366,6 +381,16 @@ async def process_inbound_message(
         "clarifications": clarifications,
     }
 
+    if gate.decision == "CONTINUE_THREAD":
+        prior_res = await db.execute(
+            select(Order).where(
+                Order.thread_id == thread.id,
+                Order.status.in_(["pending_approval", "needs_clarification"]),
+            )
+        )
+        for prior_ord in prior_res.scalars().all():
+            prior_ord.status = "superseded"
+
     order = Order(
         thread_id=thread.id,
         customer_id=customer.id,
@@ -420,6 +445,8 @@ async def approve_and_commit_order(
     order = await db.get(Order, order_id)
     if not order:
         raise ValueError("Order not found")
+    if order.status in {"approved", "rejected", "superseded"}:
+        raise ValueError(f"Order is already '{order.status}' and cannot be re-committed")
 
     reply_to_send = (override_reply or order.draft_reply).strip()
     guard_status, guard_reason, _, _ = sie_service.guard_reply(
@@ -432,13 +459,19 @@ async def approve_and_commit_order(
 
     # Deduct stock & update customer balance only when committing an approvable order
     if order.status == "pending_approval":
+        customer = await db.get(Customer, order.customer_id)
+        if customer:
+            avail_credit = round(customer.credit_limit - customer.outstanding_balance, 2)
+            if order.total_amount > avail_credit:
+                raise ValueError(
+                    f"Order total Rs. {order.total_amount:,.0f} now exceeds available credit Rs. {avail_credit:,.0f}"
+                )
         for line in order.structured_json.get("items", []):
             if line.get("status") == "matched" and line.get("sku_code"):
                 res = await db.execute(select(SkuCatalog).where(SkuCatalog.sku_code == line["sku_code"]))
                 sku = res.scalar_one_or_none()
                 if sku:
                     sku.stock_qty = max(0, sku.stock_qty - int(line.get("filled_qty", line.get("qty", 0))))
-        customer = await db.get(Customer, order.customer_id)
         if customer:
             customer.outstanding_balance = round(customer.outstanding_balance + order.total_amount, 2)
         order.status = "approved"
@@ -451,7 +484,11 @@ async def approve_and_commit_order(
 
     thread = await db.get(ConversationThread, order.thread_id)
     if thread:
-        thread.status = "closed" if order.status == "approved" else "awaiting_clarification"
+        thread.status = (
+            "closed"
+            if order.status == "approved"
+            else ("held_credit" if order.status == "held_credit" else "awaiting_clarification")
+        )
         thread.last_activity_at = utcnow()
 
     outbound_msg = Message(

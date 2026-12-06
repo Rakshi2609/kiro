@@ -1,3 +1,4 @@
+import ast
 import json
 import re
 import time
@@ -6,6 +7,17 @@ from google import genai
 from google.genai import types
 
 from app.core.config import get_settings
+
+
+def _parse_json_response(raw_text: Optional[str]) -> Any:
+    """Safely parse JSON from LLM output, stripping optional markdown fences."""
+    if not raw_text:
+        raise ValueError("Empty response text")
+    cleaned = raw_text.strip()
+    if cleaned.startswith("```"):
+        cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned, flags=re.IGNORECASE)
+        cleaned = re.sub(r"\s*```$", "", cleaned)
+    return json.loads(cleaned)
 
 
 class GeminiService:
@@ -110,7 +122,9 @@ class GeminiService:
                         temperature=0.0,
                     ),
                 )
-                data = json.loads(resp.text)
+                data = _parse_json_response(resp.text)
+                if not isinstance(data, dict):
+                    data = {}
                 dec = data.get("decision", "NEW_CHAT")
                 if dec not in {"CONTINUE_THREAD", "NEW_CHAT"}:
                     dec = "NEW_CHAT"
@@ -196,7 +210,9 @@ class GeminiService:
                         temperature=0.0,
                     ),
                 )
-                parsed = json.loads(resp.text)
+                parsed = _parse_json_response(resp.text)
+                if not isinstance(parsed, dict):
+                    parsed = {"items": parsed if isinstance(parsed, list) else []}
                 return parsed, f"google:{self.settings.gemini_multimodal_model}", int((time.perf_counter() - t0) * 1000)
             except Exception:
                 if not self.settings.demo_fallback_mode:
@@ -238,7 +254,10 @@ class GeminiService:
                     contents=prompt,
                     config=types.GenerateContentConfig(temperature=0.2),
                 )
-                return resp.text.strip(), f"google:{self.settings.gemini_fast_model}", int((time.perf_counter() - t0) * 1000)
+                reply_txt = (resp.text or "").strip()
+                if not reply_txt:
+                    raise ValueError("Empty reply from Gemini")
+                return reply_txt, f"google:{self.settings.gemini_fast_model}", int((time.perf_counter() - t0) * 1000)
             except Exception:
                 if not self.settings.demo_fallback_mode:
                     raise
@@ -267,6 +286,77 @@ class GeminiService:
 
         return msg, "local_reply_fallback", int((time.perf_counter() - t0) * 1000)
 
+    def summarize_daily_desk(self, summary: dict[str, Any]) -> tuple[str, str]:
+        """Generates a concise end-of-day distributor summary digest."""
+        metrics = summary.get("metrics", {})
+        breakdowns = summary.get("breakdowns", {})
+        alerts = summary.get("alerts", {})
+        top_skus = summary.get("top_skus", [])
+        date_str = summary.get("date", "Today")
+        scope_label = "All Desk Activity" if summary.get("scope") == "all" else f"Daily Summary ({date_str})"
+
+        if self.is_configured:
+            try:
+                client = self._get_client()
+                compact = {
+                    "scope": scope_label,
+                    "metrics": metrics,
+                    "by_format": breakdowns.get("by_format", {}),
+                    "by_language": breakdowns.get("by_language", {}),
+                    "top_skus": top_skus[:5],
+                    "credit_holds": len(alerts.get("credit_holds", [])),
+                    "pending_approvals": len(alerts.get("pending_approvals", [])),
+                    "low_stock_skus": [s.get("sku_code") for s in alerts.get("low_stock_skus", [])],
+                }
+                resp = client.models.generate_content(
+                    model=self.settings.gemini_fast_model,
+                    contents=(
+                        "Write a crisp 4-6 line Indian B2B FMCG distributor EOD executive summary "
+                        "based strictly on these numbers. Use Rs. for rupees and bullet points.\n\n"
+                        f"{json.dumps(compact, ensure_ascii=False)}"
+                    ),
+                    config=types.GenerateContentConfig(temperature=0.1),
+                )
+                txt = (resp.text or "").strip()
+                if txt:
+                    return txt, f"google:{self.settings.gemini_fast_model}"
+            except Exception:
+                if not self.settings.demo_fallback_mode:
+                    raise
+
+        fmt_parts = [f"{k}:{v}" for k, v in breakdowns.get("by_format", {}).items()]
+        lang_parts = [f"{k}:{v}" for k, v in breakdowns.get("by_language", {}).items()]
+        top_sku_str = (
+            ", ".join(f"{s['sku_code']} ({s['requested_qty']} {s['unit']})" for s in top_skus[:3])
+            or "None yet"
+        )
+        lines = [
+            f"Kiro OrderDesk — {scope_label}",
+            (
+                f"• Inbound: {metrics.get('inbound_messages', 0)} messages from "
+                f"{metrics.get('unique_buyers', 0)} buyers"
+                + (f" [{', '.join(fmt_parts)}]" if fmt_parts else "")
+                + (f" | Languages: {', '.join(lang_parts)}" if lang_parts else "")
+            ),
+            (
+                f"• Orders: {metrics.get('total_orders', 0)} active totaling "
+                f"Rs. {metrics.get('total_order_value', 0):,.0f} "
+                f"(Approved: {metrics.get('approved_count', 0)} / Rs. {metrics.get('approved_value', 0):,.0f}, "
+                f"Pending Approval: {metrics.get('pending_approval_count', 0)} / Rs. {metrics.get('pending_approval_value', 0):,.0f})"
+            ),
+            (
+                f"• Holds & Clarifications: {metrics.get('held_credit_count', 0)} credit holds "
+                f"(Rs. {metrics.get('held_credit_value', 0):,.0f}), "
+                f"{metrics.get('clarification_count', 0)} clarification threads"
+            ),
+            f"• Top SKUs: {top_sku_str}",
+            (
+                f"• Stock & Credit Watch: {len(alerts.get('low_stock_skus', []))} low-stock SKUs, "
+                f"{len(alerts.get('high_credit_buyers', []))} buyers near credit limit"
+            ),
+        ]
+        return "\n".join(lines), "local_digest_fallback"
+
     def _offline_parse_order(self, text: str, thread_context: str = "") -> dict[str, Any]:
         lower = text.lower()
         lang = "en"
@@ -281,12 +371,25 @@ class GeminiService:
         mod_match = re.search(r"(?:make it|only|sirf)\s+(\d+)", lower)
         if mod_match and thread_context:
             qty = int(mod_match.group(1))
+            inferred_name = "Maggi 12 wala box"
+            inferred_unit = "box"
+            items_marker = "items="
+            if items_marker in thread_context:
+                raw_slice = thread_context.split(items_marker, 1)[1].split("\n", 1)[0].strip()
+                try:
+                    ctx_items = ast.literal_eval(raw_slice)
+                    if isinstance(ctx_items, list) and ctx_items:
+                        first = ctx_items[0] if isinstance(ctx_items[0], dict) else {}
+                        inferred_name = str(first.get("raw_name") or first.get("name") or inferred_name)
+                        inferred_unit = str(first.get("unit") or inferred_unit)
+                except Exception:
+                    pass
             return {
                 "transcript_or_ocr": text,
                 "detected_language": lang,
                 "intent": "modify_order",
                 "delivery_window": None,
-                "items": [{"raw_name": "Maggi 12 wala box", "qty": qty, "unit": "box"}],
+                "items": [{"raw_name": inferred_name, "qty": qty, "unit": inferred_unit}],
             }
 
         # Strip metadata/header prefixes common in PDF POs & handwritten chits

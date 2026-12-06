@@ -72,16 +72,30 @@ async def match_sku_item(
         enriched.append((sku, final_conf))
 
     enriched.sort(key=lambda x: x[1], reverse=True)
+    if not enriched:
+        return {
+            "status": "unmatched",
+            "raw_name": raw_name,
+            "qty": qty,
+            "unit": unit,
+            "confidence": 0.0,
+            "clarification_question": f"Item '{raw_name}' catalog mein nahi mila — exact product name batayein?",
+        }
     best_sku, best_conf = enriched[0]
     second_sku, second_conf = enriched[1] if len(enriched) > 1 else (None, 0.0)
 
     # Detect genuine ambiguity (e.g. "atta" without 5kg/10kg/brand, or "cold drink" without ThumsUp/Sprite)
-    vague_terms = {"atta", "aata", "cold drink", "coldrink", "oil", "tel", "biscuit", "soap", "sabun"}
+    vague_terms = {
+        "atta", "aata", "cold drink", "coldrink", "oil", "tel",
+        "biscuit", "soap", "sabun", "maggi", "rice", "chawal", "tea", "chai",
+    }
     is_vague_only = q_lower.strip() in vague_terms or (
         second_sku is not None
         and best_sku.category == second_sku.category
-        and abs(best_conf - second_conf) < AMBIGUITY_MARGIN
-        and best_conf < 0.80
+        and (
+            (abs(best_conf - second_conf) < AMBIGUITY_MARGIN and best_conf < 0.80)
+            or (abs(best_conf - second_conf) < 0.03 and best_conf < 0.90)
+        )
     )
 
     if best_conf < CONFIDENCE_THRESHOLD or is_vague_only:

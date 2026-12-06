@@ -50,17 +50,16 @@ export default function LedgerPage() {
   }, [catalog, query]);
 
   return (
-    <div className="min-h-screen bg-[#060911] text-slate-100">
+    <div className="min-h-dvh bg-[#f6f6f4] pb-24 text-zinc-900 md:pb-8">
       <AppHeader health={health} onRefresh={loadData} />
 
-      <div className="mx-auto max-w-7xl space-y-6 p-6">
-        {/* Buyer Credit Ledger */}
-        <section className="space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="inline-flex items-center gap-2 text-sm font-bold uppercase tracking-wider text-slate-200">
-              <Users className="h-4 w-4 text-emerald-400" /> Buyer Credit Ledger ({customers.length})
-            </h2>
-            <span className="text-xs text-slate-400">
+      <div className="mx-auto w-full max-w-[1680px] space-y-6 px-4 py-6 sm:px-6 lg:px-8">
+        <section className="space-y-3 text-left">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h1 className="inline-flex items-center gap-2 text-sm font-bold uppercase tracking-wider text-zinc-800">
+              <Users className="h-4 w-4 text-zinc-700" /> Buyer Credit Ledger ({customers.length})
+            </h1>
+            <span className="text-xs text-zinc-500">
               Updates live whenever orders are approved in Order Desk
             </span>
           </div>
@@ -75,38 +74,38 @@ export default function LedgerPage() {
               return (
                 <div
                   key={c.id}
-                  className="rounded-xl border border-slate-800 bg-[#0b101d] p-4 space-y-3"
+                  className="rounded-lg border border-zinc-200 bg-white p-4 space-y-3"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <div className="text-sm font-bold text-white">{c.business_name}</div>
-                      <div className="text-xs text-slate-400">
+                      <div className="text-sm font-bold text-zinc-900">{c.business_name}</div>
+                      <div className="text-xs text-zinc-500">
                         {c.name} · {c.city}
                       </div>
                     </div>
-                    <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-slate-300">
+                    <span className="rounded border border-zinc-200 bg-zinc-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-zinc-700">
                       {c.preferred_language}
                     </span>
                   </div>
 
                   <div className="space-y-1 text-xs">
-                    <div className="flex justify-between text-slate-400">
+                    <div className="flex justify-between text-zinc-600">
                       <span>Available Credit</span>
                       <span
                         className={`font-bold ${
-                          lowCredit ? "text-rose-400" : "text-emerald-400"
+                          lowCredit ? "text-[#991b1b]" : "text-[#1f6f4a]"
                         }`}
                       >
                         ₹{c.available_credit.toLocaleString("en-IN")}
                       </span>
                     </div>
-                    <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800">
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-zinc-200">
                       <div
-                        className={`h-full ${lowCredit ? "bg-rose-500" : "bg-sky-500"}`}
+                        className={`h-full ${lowCredit ? "bg-[#991b1b]" : "bg-zinc-800"}`}
                         style={{ width: `${usedPct}%` }}
                       />
                     </div>
-                    <div className="flex justify-between text-[11px] text-slate-500">
+                    <div className="flex justify-between text-[11px] text-zinc-500">
                       <span>Used: ₹{c.outstanding_balance.toLocaleString("en-IN")}</span>
                       <span>Limit: ₹{c.credit_limit.toLocaleString("en-IN")}</span>
                     </div>
@@ -117,31 +116,73 @@ export default function LedgerPage() {
           </div>
         </section>
 
-        {/* SKU Catalog & Stock */}
-        <section className="rounded-xl border border-slate-800 bg-[#0b101d] overflow-hidden">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 px-5 py-4">
+        <section className="rounded-lg border border-zinc-200 bg-white overflow-hidden text-left">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 px-4 py-4 sm:px-5">
             <div className="flex items-center gap-2">
-              <Boxes className="h-4 w-4 text-sky-400" />
-              <h2 className="text-sm font-bold uppercase tracking-wider text-white">
+              <Boxes className="h-4 w-4 text-zinc-700" />
+              <h2 className="text-sm font-bold uppercase tracking-wider text-zinc-900">
                 SKU Catalog & Hinglish/Marathi Aliases ({filteredCatalog.length})
               </h2>
             </div>
 
-            <div className="relative w-72">
-              <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-500" />
+            <div className="relative w-full sm:w-72">
+              <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-zinc-400" />
               <input
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Search SKU code, product, or alias..."
-                className="w-full rounded-lg border border-slate-800 bg-[#060911] py-2 pl-8 pr-3 text-xs text-white placeholder-slate-500 focus:border-sky-500 focus:outline-none"
+                className="touch-target w-full rounded-md border border-zinc-300 bg-zinc-50 py-2 pl-8 pr-3 text-xs text-zinc-900 placeholder-zinc-400 focus:border-zinc-600 focus:outline-none"
               />
             </div>
           </div>
 
-          <div className="overflow-x-auto">
+          {/* Mobile Card List (< sm) */}
+          <div className="divide-y divide-zinc-200 sm:hidden">
+            {filteredCatalog.map((sku) => {
+              const lowStock = sku.stock_qty <= 10;
+              return (
+                <div key={sku.sku_code} className="p-4 space-y-2 text-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="font-mono font-bold text-zinc-900">{sku.sku_code}</div>
+                      <div className="font-semibold text-zinc-900">{sku.name}</div>
+                      <div className="text-[11px] text-zinc-500">
+                        {sku.category} · {sku.pack_size}
+                      </div>
+                    </div>
+                    <span
+                      className={`shrink-0 rounded border px-2 py-0.5 text-[11px] font-semibold ${
+                        lowStock
+                          ? "border-amber-300 bg-[#fef9ee] text-[#92400e]"
+                          : "border-[#b7d9c6] bg-[#eef6f1] text-[#14532d]"
+                      }`}
+                    >
+                      {sku.stock_qty} {sku.unit}s
+                    </span>
+                  </div>
+                  <div className="font-semibold text-zinc-900">
+                    ₹{sku.unit_price.toLocaleString("en-IN")} / {sku.unit}
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {sku.aliases.map((a) => (
+                      <span
+                        key={a}
+                        className="rounded border border-zinc-200 bg-zinc-50 px-2 py-0.5 text-[11px] text-zinc-700"
+                      >
+                        {a}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Tablet/Desktop Table (>= sm) */}
+          <div className="hidden overflow-x-auto sm:block">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-800 bg-[#070b13] text-[11px] uppercase tracking-wider text-slate-400">
+              <thead className="border-b border-zinc-200 bg-zinc-50 text-[11px] uppercase tracking-wider text-zinc-500">
                 <tr>
                   <th className="px-4 py-3">SKU Code</th>
                   <th className="px-4 py-3">Product & Pack</th>
@@ -150,17 +191,17 @@ export default function LedgerPage() {
                   <th className="px-4 py-3">Live Stock</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/70">
+              <tbody className="divide-y divide-zinc-200">
                 {filteredCatalog.map((sku) => {
                   const lowStock = sku.stock_qty <= 10;
                   return (
-                    <tr key={sku.sku_code} className="hover:bg-slate-900/40">
-                      <td className="px-4 py-3 font-mono font-semibold text-sky-300">
+                    <tr key={sku.sku_code} className="hover-surface">
+                      <td className="px-4 py-3 font-mono font-semibold text-zinc-900">
                         {sku.sku_code}
                       </td>
                       <td className="px-4 py-3">
-                        <div className="font-semibold text-white">{sku.name}</div>
-                        <div className="text-[11px] text-slate-400">
+                        <div className="font-semibold text-zinc-900">{sku.name}</div>
+                        <div className="text-[11px] text-zinc-500">
                           {sku.category} · {sku.pack_size}
                         </div>
                       </td>
@@ -169,26 +210,26 @@ export default function LedgerPage() {
                           {sku.aliases.map((a) => (
                             <span
                               key={a}
-                              className="rounded-md border border-slate-800 bg-[#060911] px-2 py-0.5 text-[11px] text-slate-300"
+                              className="rounded border border-zinc-200 bg-zinc-50 px-2 py-0.5 text-[11px] text-zinc-700"
                             >
                               {a}
                             </span>
                           ))}
                         </div>
                       </td>
-                      <td className="px-4 py-3 font-semibold text-slate-100">
+                      <td className="px-4 py-3 font-semibold text-zinc-900">
                         <span className="inline-flex items-center">
-                          <IndianRupee className="h-3 w-3 text-slate-400" />
+                          <IndianRupee className="h-3 w-3 text-zinc-500" />
                           {sku.unit_price.toLocaleString("en-IN")}
                         </span>{" "}
-                        <span className="text-[11px] font-normal text-slate-400">/ {sku.unit}</span>
+                        <span className="text-[11px] font-normal text-zinc-500">/ {sku.unit}</span>
                       </td>
                       <td className="px-4 py-3">
                         <span
-                          className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                          className={`inline-flex rounded border px-2.5 py-0.5 text-[11px] font-semibold ${
                             lowStock
-                              ? "bg-amber-500/20 text-amber-300"
-                              : "bg-emerald-500/15 text-emerald-300"
+                              ? "border-amber-300 bg-[#fef9ee] text-[#92400e]"
+                              : "border-[#b7d9c6] bg-[#eef6f1] text-[#14532d]"
                           }`}
                         >
                           {sku.stock_qty} {sku.unit}s

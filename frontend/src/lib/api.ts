@@ -148,6 +148,113 @@ export interface CustomerLedger {
   available_credit: number;
 }
 
+export interface DailySummary {
+  date: string;
+  scope: "day" | "all";
+  timezone_offset_minutes: number;
+  generated_at: string;
+  metrics: {
+    inbound_messages: number;
+    outbound_messages: number;
+    unique_buyers: number;
+    total_buyers: number;
+    total_orders: number;
+    superseded_orders: number;
+    total_order_value: number;
+    approved_count: number;
+    approved_value: number;
+    pending_approval_count: number;
+    pending_approval_value: number;
+    held_credit_count: number;
+    held_credit_value: number;
+    clarification_count: number;
+    rejected_count: number;
+    avg_pipeline_latency_ms: number;
+  };
+  breakdowns: {
+    by_format: Record<string, number>;
+    by_language: Record<string, number>;
+    by_status: Record<string, number>;
+    gatekeeper: {
+      CONTINUE_THREAD: number;
+      NEW_CHAT: number;
+      avg_confidence: number;
+    };
+    guard: {
+      PASS: number;
+      BLOCKED: number;
+    };
+    providers: Record<string, number>;
+  };
+  incoming_feed: Array<{
+    message_id: string;
+    thread_id: string;
+    buyer_name: string;
+    business_name: string;
+    city: string;
+    input_format: string;
+    detected_language: string;
+    gatekeeper_decision: string | null;
+    preview: string;
+    order_id: string | null;
+    order_status: string | null;
+    total_amount: number;
+    guard_status: string | null;
+    items_summary: string;
+    created_at: string;
+  }>;
+  top_skus: Array<{
+    sku_code: string;
+    name: string;
+    unit: string;
+    requested_qty: number;
+    filled_qty: number;
+    total_amount: number;
+    order_count: number;
+  }>;
+  alerts: {
+    pending_approvals: Array<{
+      order_id: string;
+      thread_id: string;
+      business_name: string;
+      total_amount: number;
+      created_at: string;
+    }>;
+    credit_holds: Array<{
+      order_id: string;
+      thread_id: string;
+      business_name: string;
+      total_amount: number;
+      rule_explanation: string;
+    }>;
+    clarifications_open: Array<{
+      order_id: string;
+      thread_id: string;
+      business_name: string;
+      clarifications: string[];
+    }>;
+    low_stock_skus: Array<{
+      sku_code: string;
+      name: string;
+      stock_qty: number;
+      unit: string;
+      category: string;
+    }>;
+    high_credit_buyers: Array<{
+      id: string;
+      name: string;
+      business_name: string;
+      city: string;
+      credit_limit: number;
+      outstanding_balance: number;
+      available_credit: number;
+      utilization_pct: number;
+    }>;
+  };
+  eod_digest: string;
+  digest_provider: string;
+}
+
 export async function fetchHealth(): Promise<HealthStatus> {
   const res = await fetch(`${BACKEND_URL}/api/v1/health`, { cache: "no-store" });
   if (!res.ok) throw new Error("Backend offline");
@@ -221,6 +328,28 @@ export async function rejectOrder(orderId: string) {
   const res = await fetch(`${BACKEND_URL}/api/v1/orders/${orderId}/reject`, {
     method: "POST",
   });
-  if (!res.ok) throw new Error("Reject failed");
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: "Reject failed" }));
+    throw new Error(err.detail || "Reject failed");
+  }
+  return res.json();
+}
+
+export async function fetchDailySummary(params?: {
+  date?: string;
+  tzOffsetMinutes?: number;
+  scope?: "day" | "all";
+}): Promise<DailySummary> {
+  const q = new URLSearchParams();
+  if (params?.date) q.set("date", params.date);
+  if (params?.tzOffsetMinutes !== undefined) {
+    q.set("tz_offset_minutes", String(params.tzOffsetMinutes));
+  }
+  if (params?.scope) q.set("scope", params.scope);
+  const qs = q.toString();
+  const res = await fetch(`${BACKEND_URL}/api/v1/daily-summary${qs ? `?${qs}` : ""}`, {
+    cache: "no-store",
+  });
+  if (!res.ok) throw new Error("Failed to load daily summary");
   return res.json();
 }

@@ -93,3 +93,68 @@ async def test_api_health_and_wa_auth_db_persistence():
 
         del_res = await client.delete("/api/v1/wa-auth/test_sess")
         assert del_res.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_daily_summary_and_bugfix_guards():
+    await seed_database()
+    async with AsyncSessionLocal() as db:
+        # Non-Maggi follow-up should keep Parle-G instead of hardcoding Maggi
+        res_pg = await process_inbound_message(
+            db,
+            phone_jid="919765443322@s.whatsapp.net",
+            sender_name="Suresh Patil",
+            input_format="text",
+            text="Naya order: 5 Parle-G family pack bhej do",
+        )
+        assert res_pg["order_status"] == "pending_approval"
+        res_mod = await process_inbound_message(
+            db,
+            phone_jid="919765443322@s.whatsapp.net",
+            sender_name="Suresh Patil",
+            input_format="text",
+            text="Ok make it 2 packs only",
+        )
+        assert res_mod["gatekeeper"]["decision"] == "CONTINUE_THREAD"
+        mod_skus = [i.get("sku_code") for i in res_mod["structured_json"]["items"]]
+        assert "PARLE-G-800G" in mod_skus
+
+        # Approving modified order succeeds, re-approving fails
+        approved, _ = await approve_and_commit_order(db, res_mod["order_id"], approved_by="Tester")
+        assert approved.status == "approved"
+        with pytest.raises(ValueError, match="already 'approved'"):
+            await approve_and_commit_order(db, res_mod["order_id"], approved_by="Tester")
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        # Rejecting an already approved order must return 400
+        rej_res = await client.post(f"/api/v1/orders/{res_mod['order_id']}/reject")
+        assert rej_res.status_code == 400
+
+        # Invalid base64 in /ingest/whatsapp must return 400 instead of 500
+        bad_b64 = await client.post(
+            "/api/v1/ingest/whatsapp",
+            json={
+                "phone_jid": "919820112233@s.whatsapp.net",
+                "sender_name": "Rajesh Sharma",
+                "input_format": "image",
+                "media_base64": "not-valid-base64!!!",
+            },
+        )
+        assert bad_b64.status_code == 400
+
+        # Daily Summary endpoint (today + all scope)
+        sum_day = await client.get("/api/v1/daily-summary?scope=day")
+        assert sum_day.status_code == 200
+        body = sum_day.json()
+        assert body["metrics"]["inbound_messages"] >= 1
+        assert body["metrics"]["total_orders"] >= 1
+        assert len(body["incoming_feed"]) >= 1
+        assert len(body["top_skus"]) >= 1
+        assert "eod_digest" in body and len(body["eod_digest"]) > 20
+
+        sum_all = await client.get("/api/v1/daily-summary?scope=all")
+        assert sum_all.status_code == 200
+        assert sum_all.json()["scope"] == "all"
+
+        bad_date = await client.get("/api/v1/daily-summary?date=not-a-date")
+        assert bad_date.status_code == 400

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Check,
   CheckCircle2,
@@ -44,6 +44,7 @@ export default function SettingsPage() {
   const [busy, setBusy] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const configInitializedRef = useRef(false);
 
   const loadStatus = useCallback(async () => {
     try {
@@ -52,9 +53,12 @@ export default function SettingsPage() {
       if (r.ok) {
         const data: WaStatus = await r.json();
         setWaStatus(data);
-        setSafeMode(data.safeMode);
-        if (data.allowedJids.length > 0 && !allowlistInput) {
-          setAllowlistInput(data.allowedJids.join(", "));
+        if (!configInitializedRef.current) {
+          setSafeMode(data.safeMode);
+          if (data.allowedJids.length > 0) {
+            setAllowlistInput(data.allowedJids.join(", "));
+          }
+          configInitializedRef.current = true;
         }
         const authRes = await fetch(
           `${BACKEND_URL}/api/v1/wa-auth/${encodeURIComponent(data.sessionId)}`,
@@ -67,7 +71,7 @@ export default function SettingsPage() {
     } catch {
       setMessage("WhatsApp Gateway (:3001) is offline. Start `./start-dev.sh` or `whatsapp-gateway` first.");
     }
-  }, [allowlistInput]);
+  }, []);
 
   useEffect(() => {
     loadStatus();
@@ -79,8 +83,14 @@ export default function SettingsPage() {
     setBusy(true);
     setMessage(null);
     try {
-      await fetch(`${WA_GATEWAY_URL}/wa/connect`, { method: "POST" });
+      const r = await fetch(`${WA_GATEWAY_URL}/wa/connect`, { method: "POST" });
+      if (!r.ok) {
+        const err = await r.json().catch(() => ({ message: "Failed to start QR connection" }));
+        setMessage(err.message || "Failed to start QR connection.");
+      }
       await loadStatus();
+    } catch {
+      setMessage("WhatsApp Gateway (:3001) is unreachable.");
     } finally {
       setBusy(false);
     }
@@ -97,7 +107,11 @@ export default function SettingsPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ phoneNumber: phoneInput.trim() }),
       });
-      const data = await r.json();
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        setMessage(data.message || "Failed to request pairing code from WhatsApp.");
+        return;
+      }
       setWaStatus(data);
       setMessage(
         data.pairingCode
@@ -131,9 +145,15 @@ export default function SettingsPage() {
         body: JSON.stringify({ safeMode, allowedJids: jids }),
       });
       if (r.ok) {
-        setWaStatus(await r.json());
+        const updated: WaStatus = await r.json();
+        setWaStatus(updated);
+        setSafeMode(updated.safeMode);
         setMessage("Updated WhatsApp Safe Mode & Allowlist.");
+      } else {
+        setMessage("Failed to save allowlist configuration.");
       }
+    } catch {
+      setMessage("WhatsApp Gateway (:3001) is unreachable.");
     } finally {
       setBusy(false);
     }
@@ -142,49 +162,57 @@ export default function SettingsPage() {
   const logoutWa = async () => {
     setBusy(true);
     try {
-      await fetch(`${WA_GATEWAY_URL}/wa/logout`, { method: "POST" });
-      await loadStatus();
-      setMessage("Cleared WhatsApp session from DB and logged out.");
+      const r = await fetch(`${WA_GATEWAY_URL}/wa/logout`, { method: "POST" });
+      if (!r.ok) {
+        setMessage("Failed to logout WhatsApp session.");
+      } else {
+        await loadStatus();
+        setMessage("Cleared WhatsApp session from DB and logged out.");
+      }
+    } catch {
+      setMessage("WhatsApp Gateway (:3001) is unreachable.");
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <div className="min-h-screen bg-[#060911] text-slate-100">
+    <div className="min-h-dvh bg-[#f6f6f4] pb-24 text-zinc-900 md:pb-8">
       <AppHeader health={health} onRefresh={loadStatus} />
 
-      <div className="mx-auto max-w-5xl space-y-6 p-6">
+      <div className="mx-auto w-full max-w-[1680px] space-y-6 px-4 py-6 sm:px-6 lg:px-8 text-left">
         <div>
-          <h1 className="text-xl font-bold text-white">
+          <h1 className="text-xl font-bold text-zinc-900">
             WhatsApp Session Connection & Database Vault
           </h1>
-          <p className="mt-1 text-xs text-slate-400">
+          <p className="mt-1 text-xs text-zinc-600">
             Link via QR code or 8-digit pairing code. Credentials and Signal keys are persisted directly in{" "}
-            <code className="text-amber-300">whatsapp_auth_sessions</code> in your database.
+            <code className="rounded border border-zinc-200 bg-white px-1 py-0.5 text-zinc-800">
+              whatsapp_auth_sessions
+            </code>{" "}
+            in your database.
           </p>
         </div>
 
         {message && (
-          <div className="rounded-xl border border-sky-700/60 bg-sky-950/50 px-4 py-3 text-xs text-sky-200">
+          <div className="rounded-lg border border-zinc-300 bg-white px-4 py-3 text-xs text-zinc-800">
             {message}
           </div>
         )}
 
-        {/* Connection Banner */}
-        <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-800 bg-[#0b101d] p-5">
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-zinc-200 bg-white p-5">
           <div className="flex items-center gap-3.5">
-            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400 ring-1 ring-emerald-500/30">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-zinc-200 bg-zinc-50 text-zinc-800">
               <Smartphone className="h-6 w-6" />
             </div>
             <div>
-              <div className="text-sm font-semibold text-white">
+              <div className="text-sm font-semibold text-zinc-900">
                 Gateway Status:{" "}
-                <span className="uppercase text-emerald-400">
+                <span className="uppercase text-[#1f6f4a]">
                   {waStatus?.status || "offline"}
                 </span>
               </div>
-              <div className="text-xs text-slate-400">
+              <div className="text-xs text-zinc-500">
                 {waStatus?.connectedUser?.id
                   ? `Connected as ${waStatus.connectedUser.name || "Distributor"} (${waStatus.connectedUser.id})`
                   : `Session ID in DB: ${waStatus?.sessionId || "default_distributor_session"}`}
@@ -194,33 +222,32 @@ export default function SettingsPage() {
           <button
             onClick={logoutWa}
             disabled={busy}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-rose-700/60 bg-rose-950/40 px-3.5 py-2 text-xs font-semibold text-rose-200 hover:bg-rose-900/50"
+            className="touch-target inline-flex items-center gap-1.5 rounded-md border border-red-300 bg-[#fef2f2] px-3.5 py-2 text-xs font-semibold text-[#991b1b] hover:bg-red-100"
           >
             <LogOut className="h-4 w-4" /> Reset / Logout Session
           </button>
         </div>
 
         <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-          {/* Option 1: QR Code */}
-          <div className="rounded-xl border border-slate-800 bg-[#0b101d] p-5 space-y-4">
+          <div className="rounded-lg border border-zinc-200 bg-white p-5 space-y-4">
             <div className="flex items-center justify-between">
-              <span className="inline-flex items-center gap-2 text-sm font-bold text-white">
-                <QrCode className="h-4 w-4 text-emerald-400" /> Option 1: Scan QR Code
+              <span className="inline-flex items-center gap-2 text-sm font-bold text-zinc-900">
+                <QrCode className="h-4 w-4 text-zinc-700" /> Option 1: Scan QR Code
               </span>
               <button
                 onClick={requestQr}
                 disabled={busy}
-                className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500"
+                className="touch-target rounded-md bg-[#1f6f4a] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#195a3c]"
               >
                 Generate QR
               </button>
             </div>
-            <p className="text-xs text-slate-400">
+            <p className="text-xs text-zinc-600">
               Open WhatsApp → Linked Devices → Link a Device → Scan the QR code below.
             </p>
-            <div className="flex h-64 items-center justify-center rounded-xl border border-dashed border-slate-700 bg-[#060911]">
+            <div className="flex h-64 items-center justify-center rounded-lg border border-dashed border-zinc-300 bg-zinc-50">
               {waStatus?.status === "connected" ? (
-                <div className="flex flex-col items-center gap-2 text-emerald-400">
+                <div className="flex flex-col items-center gap-2 text-[#1f6f4a]">
                   <CheckCircle2 className="h-10 w-10" />
                   <span className="text-sm font-semibold">WhatsApp Linked & Saved in DB</span>
                 </div>
@@ -228,59 +255,59 @@ export default function SettingsPage() {
                 <img
                   src={waStatus.qrDataUrl}
                   alt="WhatsApp Link QR Code"
-                  className="h-56 w-56 rounded-lg bg-white p-2 shadow-lg"
+                  className="h-56 w-56 rounded border border-zinc-200 bg-white p-2"
                 />
               ) : (
-                <span className="text-xs text-slate-500">
+                <span className="text-xs text-zinc-500">
                   Click &ldquo;Generate QR&rdquo; to display live QR code
                 </span>
               )}
             </div>
           </div>
 
-          {/* Option 2: 8-Digit Pairing Code */}
-          <div className="rounded-xl border border-slate-800 bg-[#0b101d] p-5 space-y-4">
-            <div className="flex items-center gap-2 text-sm font-bold text-white">
-              <KeyRound className="h-4 w-4 text-sky-400" /> Option 2: 8-Digit Pairing Code
+          <div className="rounded-lg border border-zinc-200 bg-white p-5 space-y-4">
+            <div className="flex items-center gap-2 text-sm font-bold text-zinc-900">
+              <KeyRound className="h-4 w-4 text-zinc-700" /> Option 2: 8-Digit Pairing Code
             </div>
-            <p className="text-xs text-slate-400">
-              Enter your WhatsApp number with country code (no + or spaces, e.g. <code>919820112233</code>),
-              then type the code into WhatsApp → Linked Devices → Link with phone number.
+            <p className="text-xs text-zinc-600">
+              Enter your WhatsApp number with country code (no + or spaces, e.g.{" "}
+              <code>919820112233</code>), then type the code into WhatsApp → Linked Devices → Link
+              with phone number.
             </p>
 
-            <form onSubmit={requestPairing} className="flex gap-2">
+            <form onSubmit={requestPairing} className="flex flex-col gap-2 sm:flex-row">
               <input
                 type="text"
                 value={phoneInput}
                 onChange={(e) => setPhoneInput(e.target.value)}
                 placeholder="9198XXXXXXXX"
-                className="flex-1 rounded-lg border border-slate-700 bg-[#060911] px-3 py-2 text-sm text-white focus:border-sky-500 focus:outline-none"
+                className="touch-target flex-1 rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-zinc-600 focus:outline-none"
               />
               <button
                 type="submit"
                 disabled={busy}
-                className="rounded-lg bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-500"
+                className="touch-target rounded-md bg-zinc-900 px-4 py-2 text-xs font-semibold text-white hover:bg-zinc-800"
               >
                 Get Code
               </button>
             </form>
 
-            <div className="flex h-44 flex-col items-center justify-center rounded-xl border border-dashed border-slate-700 bg-[#060911] p-4">
+            <div className="flex h-44 flex-col items-center justify-center rounded-lg border border-dashed border-zinc-300 bg-zinc-50 p-4">
               {waStatus?.pairingCode ? (
                 <>
-                  <span className="text-[11px] uppercase tracking-wider text-slate-400">
+                  <span className="text-[11px] uppercase tracking-wider text-zinc-500">
                     Your Pairing Code
                   </span>
-                  <span className="mt-2 font-mono text-3xl font-extrabold tracking-widest text-sky-300">
+                  <span className="mt-2 font-mono text-2xl font-extrabold tracking-widest text-zinc-900 sm:text-3xl">
                     {waStatus.pairingCode}
                   </span>
                   <button
                     onClick={copyPairingCode}
-                    className="mt-3 inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs text-slate-300 hover:text-white"
+                    className="touch-target mt-3 inline-flex items-center gap-1 rounded border border-zinc-300 bg-white px-2.5 py-1 text-xs text-zinc-700 hover:bg-zinc-100"
                   >
                     {copiedCode ? (
                       <>
-                        <Check className="h-3 w-3 text-emerald-400" /> Copied
+                        <Check className="h-3 w-3 text-[#1f6f4a]" /> Copied
                       </>
                     ) : (
                       <>
@@ -290,7 +317,7 @@ export default function SettingsPage() {
                   </button>
                 </>
               ) : (
-                <span className="text-xs text-slate-500">
+                <span className="text-xs text-zinc-500">
                   Pairing code will appear here
                 </span>
               )}
@@ -298,16 +325,17 @@ export default function SettingsPage() {
           </div>
         </div>
 
-        {/* DB Session Persistence & Safe Mode */}
         <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-          <div className="rounded-xl border border-slate-800 bg-[#0b101d] p-5 space-y-3">
-            <div className="flex items-center gap-2 text-sm font-bold text-white">
-              <Database className="h-4 w-4 text-amber-400" /> DB Session Vault
+          <div className="rounded-lg border border-zinc-200 bg-white p-5 space-y-3">
+            <div className="flex items-center gap-2 text-sm font-bold text-zinc-900">
+              <Database className="h-4 w-4 text-zinc-700" /> DB Session Vault
             </div>
-            <div className="text-xs text-slate-300 space-y-1.5">
+            <div className="text-xs text-zinc-700 space-y-1.5">
               <div>
                 Session ID:{" "}
-                <code className="text-amber-300">{dbAuth?.session_id || waStatus?.sessionId}</code>
+                <code className="rounded bg-zinc-100 px-1 py-0.5 text-zinc-900">
+                  {dbAuth?.session_id || waStatus?.sessionId}
+                </code>
               </div>
               <div>
                 Stored Crypto Keys: <span className="font-bold">{dbAuth?.key_count ?? 0}</span>
@@ -320,17 +348,17 @@ export default function SettingsPage() {
               </div>
             </div>
             {dbAuth?.creds_preview && (
-              <pre className="overflow-x-auto rounded-lg bg-[#060911] p-2.5 text-[11px] text-slate-400">
+              <pre className="overflow-x-auto rounded border border-zinc-200 bg-zinc-50 p-2.5 text-[11px] text-zinc-600">
                 {dbAuth.creds_preview}
               </pre>
             )}
           </div>
 
-          <div className="rounded-xl border border-slate-800 bg-[#0b101d] p-5 space-y-3">
-            <div className="flex items-center gap-2 text-sm font-bold text-white">
-              <Shield className="h-4 w-4 text-emerald-400" /> Safe Mode Allowlist
+          <div className="rounded-lg border border-zinc-200 bg-white p-5 space-y-3">
+            <div className="flex items-center gap-2 text-sm font-bold text-zinc-900">
+              <Shield className="h-4 w-4 text-zinc-700" /> Safe Mode Allowlist
             </div>
-            <label className="flex items-center gap-2 text-xs text-slate-300">
+            <label className="touch-target flex items-center gap-2 text-xs text-zinc-700">
               <input
                 type="checkbox"
                 checked={safeMode}
@@ -343,12 +371,12 @@ export default function SettingsPage() {
               value={allowlistInput}
               onChange={(e) => setAllowlistInput(e.target.value)}
               placeholder="919820112233, 919765443322 (empty allows all 1:1 chats)"
-              className="w-full rounded-lg border border-slate-700 bg-[#060911] px-3 py-2 text-xs text-white"
+              className="touch-target w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-xs text-zinc-900"
             />
             <button
               onClick={saveAllowlist}
               disabled={busy}
-              className="rounded-lg bg-slate-800 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-700"
+              className="touch-target rounded-md bg-zinc-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-zinc-800"
             >
               Save Allowlist Config
             </button>

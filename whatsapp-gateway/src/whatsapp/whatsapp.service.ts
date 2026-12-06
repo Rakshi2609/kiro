@@ -143,6 +143,7 @@ export class WhatsAppService implements OnModuleInit {
         const statusCode = (lastDisconnect?.error as Boom)?.output?.statusCode;
         const loggedOut = statusCode === DisconnectReason.loggedOut;
         this.connectedUser = null;
+        this.pairingCode = null;
         this.lastError = (lastDisconnect?.error as any)?.message || `Closed (${statusCode ?? 'unknown'})`;
         this.status = 'disconnected';
 
@@ -237,7 +238,23 @@ export class WhatsAppService implements OnModuleInit {
       return;
     }
 
-    const content = msg.message;
+    let content = msg.message;
+    // Unwrap ephemeral, view-once, and document-with-caption envelopes used by WhatsApp
+    for (let depth = 0; depth < 3 && content; depth += 1) {
+      if (content.ephemeralMessage?.message) {
+        content = content.ephemeralMessage.message;
+      } else if (content.viewOnceMessage?.message) {
+        content = content.viewOnceMessage.message;
+      } else if (content.viewOnceMessageV2?.message) {
+        content = content.viewOnceMessageV2.message;
+      } else if (content.documentWithCaptionMessage?.message) {
+        content = content.documentWithCaptionMessage.message;
+      } else {
+        break;
+      }
+    }
+    if (!content) return;
+
     let inputFormat: 'text' | 'voice' | 'image' | 'pdf' = 'text';
     let textBody = '';
     let mediaBase64: string | null = null;
@@ -251,7 +268,14 @@ export class WhatsAppService implements OnModuleInit {
     } else if (content.audioMessage) {
       inputFormat = 'voice';
       mediaMime = content.audioMessage.mimetype || 'audio/ogg';
-      mediaFilename = `voice_${Date.now()}.ogg`;
+      const ext = mediaMime.includes('mp4') || mediaMime.includes('aac')
+        ? 'm4a'
+        : mediaMime.includes('mpeg')
+        ? 'mp3'
+        : mediaMime.includes('wav')
+        ? 'wav'
+        : 'ogg';
+      mediaFilename = `voice_${Date.now()}.${ext}`;
       const buf = (await downloadMediaMessage(msg, 'buffer', {})) as Buffer;
       mediaBase64 = buf.toString('base64');
     } else if (content.imageMessage) {
