@@ -202,8 +202,9 @@ class GeminiService:
                 if media_bytes and media_mime:
                     parts.append(types.Part.from_bytes(data=media_bytes, mime_type=media_mime))
 
+                used_model = self.settings.gemini_multimodal_model
                 resp = client.models.generate_content(
-                    model=self.settings.gemini_multimodal_model,
+                    model=used_model,
                     contents=parts,
                     config=types.GenerateContentConfig(
                         response_mime_type="application/json",
@@ -213,7 +214,23 @@ class GeminiService:
                 parsed = _parse_json_response(resp.text)
                 if not isinstance(parsed, dict):
                     parsed = {"items": parsed if isinstance(parsed, list) else []}
-                return parsed, f"google:{self.settings.gemini_multimodal_model}", int((time.perf_counter() - t0) * 1000)
+                if media_bytes and not parsed.get("items") and used_model != "gemini-2.5-pro":
+                    try:
+                        pro_resp = client.models.generate_content(
+                            model="gemini-2.5-pro",
+                            contents=parts,
+                            config=types.GenerateContentConfig(
+                                response_mime_type="application/json",
+                                temperature=0.0,
+                            ),
+                        )
+                        pro_parsed = _parse_json_response(pro_resp.text)
+                        if isinstance(pro_parsed, dict) and pro_parsed.get("items"):
+                            parsed = pro_parsed
+                            used_model = "gemini-2.5-pro"
+                    except Exception:
+                        pass
+                return parsed, f"google:{used_model}", int((time.perf_counter() - t0) * 1000)
             except Exception:
                 if not self.settings.demo_fallback_mode:
                     raise
@@ -384,8 +401,9 @@ class GeminiService:
                 parts: list[Any] = [prompt]
                 if media_bytes and media_mime:
                     parts.append(types.Part.from_bytes(data=media_bytes, mime_type=media_mime))
+                used_model = self.settings.gemini_multimodal_model
                 resp = client.models.generate_content(
-                    model=self.settings.gemini_multimodal_model,
+                    model=used_model,
                     contents=parts,
                     config=types.GenerateContentConfig(
                         response_mime_type="application/json",
@@ -395,7 +413,23 @@ class GeminiService:
                 parsed = _parse_json_response(resp.text)
                 if not isinstance(parsed, dict):
                     parsed = {"items": parsed if isinstance(parsed, list) else []}
-                return parsed, f"google:{self.settings.gemini_multimodal_model}", int((time.perf_counter() - t0) * 1000)
+                if media_bytes and not parsed.get("items") and used_model != "gemini-2.5-pro":
+                    try:
+                        pro_resp = client.models.generate_content(
+                            model="gemini-2.5-pro",
+                            contents=parts,
+                            config=types.GenerateContentConfig(
+                                response_mime_type="application/json",
+                                temperature=0.0,
+                            ),
+                        )
+                        pro_parsed = _parse_json_response(pro_resp.text)
+                        if isinstance(pro_parsed, dict) and pro_parsed.get("items"):
+                            parsed = pro_parsed
+                            used_model = "gemini-2.5-pro"
+                    except Exception:
+                        pass
+                return parsed, f"google:{used_model}", int((time.perf_counter() - t0) * 1000)
             except Exception:
                 if not self.settings.demo_fallback_mode:
                     raise

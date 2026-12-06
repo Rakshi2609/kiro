@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.db.models import PurchaseBill, SkuCatalog, utcnow
 from app.services.gemini_client import gemini_service
+from app.services.image_utils import infer_media_mime, normalize_image_for_vision
 from app.services.sku_matcher import match_sku_item
 
 
@@ -81,9 +82,14 @@ async def analyze_purchase_bill(
 
     extracted_text = text.strip()
     if input_format == "pdf" and media_bytes:
+        media_mime = infer_media_mime(media_filename, media_mime, fallback="application/pdf")
         pdf_txt = _extract_pdf_text(media_bytes)
         if pdf_txt:
             extracted_text = f"{extracted_text}\n{pdf_txt}".strip()
+    elif input_format == "image" and media_bytes:
+        media_bytes, media_mime, _ = normalize_image_for_vision(
+            media_bytes, filename=media_filename, media_mime=media_mime
+        )
 
     parsed, provider, _ = gemini_service.extract_purchase_bill_multimodal(
         text=extracted_text or (bill_hint or ""),
@@ -233,6 +239,10 @@ async def confirm_purchase_bill(
         updated_lines.append(
             {
                 **line,
+                "status": "matched" if sku else line.get("status", "unmatched"),
+                "sku_code": sku.sku_code if sku else sku_code,
+                "name": sku.name if sku else line.get("name", ""),
+                "unit": sku.unit if sku else line.get("unit", "unit"),
                 "qty": qty,
                 "unit_cost": unit_cost,
                 "line_cost": line_cost,
@@ -252,6 +262,16 @@ async def confirm_purchase_bill(
     await db.commit()
     await db.refresh(bill)
     return serialize_purchase_bill(bill)
+
+
+async def delete_draft_purchase_bill(db: AsyncSession, bill_id: str) -> None:
+    bill = await db.get(PurchaseBill, bill_id)
+    if not bill:
+        raise ValueError("Purchase bill not found")
+    if bill.status == "committed":
+        raise ValueError("Committed purchase bills cannot be deleted")
+    await db.delete(bill)
+    await db.commit()
 
 
 def serialize_purchase_bill(bill: PurchaseBill) -> dict[str, Any]:

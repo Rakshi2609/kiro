@@ -1,9 +1,11 @@
 import base64
 import binascii
+import csv
+import io
 from pathlib import Path
 from typing import Any, Optional
 import httpx
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
 from pydantic import BaseModel
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,16 +18,26 @@ from app.db.models import (
     Customer,
     Message,
     Order,
+    PaymentRecord,
     PurchaseBill,
     SkuCatalog,
     WhatsAppAuthSession,
 )
 from app.services.daily_summary import build_daily_summary, compute_demand_stock_alerts
 from app.services.gemini_client import gemini_service
-from app.services.order_agent import approve_and_commit_order, process_inbound_message
+from app.services.order_agent import (
+    approve_and_commit_order,
+    get_owner_settings,
+    process_inbound_message,
+    record_customer_payment,
+    resolve_order_items,
+    send_whatsapp_gateway_message,
+    update_owner_settings,
+)
 from app.services.purchase_bills import (
     analyze_purchase_bill,
     confirm_purchase_bill,
+    delete_draft_purchase_bill,
     serialize_purchase_bill,
 )
 from app.services.sie_client import sie_service
@@ -58,6 +70,23 @@ class WaAuthPutPayload(BaseModel):
 
 class PurchaseBillConfirmPayload(BaseModel):
     items: Optional[list[dict[str, Any]]] = None
+
+
+class OrderResolveItemsPayload(BaseModel):
+    resolutions: list[dict[str, Any]]
+
+
+class CustomerPaymentPayload(BaseModel):
+    amount: float
+    method: str = "upi"
+    reference: str = ""
+    note: str = ""
+    recorded_by: str = "Distributor Ops"
+
+
+class OwnerSettingsPayload(BaseModel):
+    owner_whatsapp_jid: Optional[str] = None
+    auto_notify_owner_alerts: Optional[bool] = None
 
 
 @router.get("/health")
@@ -355,6 +384,273 @@ async def approve_order(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
+
+@router.delete("/purchase-bills/{bill_id}")
+async def delete_bill_endpoint(bill_id: str, db: AsyncSession = Depends(get_db)):
+    try:
+        await delete_draft_purchase_bill(db, bill_id)
+        return {"deleted": True, "bill_id": bill_id}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.post("/orders/{order_id}/resolve-items")
+async def resolve_order_items_endpoint(
+    order_id: str,
+    payload: OrderResolveItemsPayload,
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        return await resolve_order_items(db, order_id=order_id, resolutions=payload.resolutions)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.post("/customers/{customer_id}/payment")
+async def record_payment_endpoint(
+    customer_id: str,
+    payload: CustomerPaymentPayload,
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        return await record_customer_payment(
+            db,
+            customer_id=customer_id,
+            amount=payload.amount,
+            method=payload.method,
+            reference=payload.reference,
+            note=payload.note,
+            recorded_by=payload.recorded_by,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.get("/customers/{customer_id}/payments")
+async def list_customer_payments(customer_id: str, db: AsyncSession = Depends(get_db)):
+    res = await db.execute(
+        select(PaymentRecord)
+        .where(PaymentRecord.customer_id == customer_id)
+        .order_by(PaymentRecord.created_at.desc())
+        .limit(20)
+    )
+    return [
+        {
+            "id": p.id,
+            "customer_id": p.customer_id,
+            "amount": p.amount,
+            "method": p.method,
+            "reference": p.reference,
+            "note": p.note,
+            "recorded_by": p.recorded_by,
+            "created_at": p.created_at.isoformat() if p.created_at else None,
+        }
+        for p in res.scalars().all()
+    ]
+
+
+@router.get("/owner-settings")
+async def get_owner_settings_endpoint(db: AsyncSession = Depends(get_db)):
+    return await get_owner_settings(db)
+
+
+@router.put("/owner-settings")
+async def update_owner_settings_endpoint(
+    payload: OwnerSettingsPayload,
+    db: AsyncSession = Depends(get_db),
+):
+    return await update_owner_settings(
+        db,
+        owner_whatsapp_jid=payload.owner_whatsapp_jid,
+        auto_notify_owner_alerts=payload.auto_notify_owner_alerts,
+    )
+
+
+@router.post("/daily-summary/send-whatsapp")
+async def send_daily_summary_whatsapp(
+    date: Optional[str] = None,
+    tz_offset_minutes: int = 330,
+    scope: str = "day",
+    db: AsyncSession = Depends(get_db),
+):
+    cfg = await get_owner_settings(db)
+    if not cfg["owner_whatsapp_jid"]:
+        raise HTTPException(
+            status_code=400,
+            detail="Owner WhatsApp JID is not configured. Set it in Settings → Owner WhatsApp Alerts first.",
+        )
+    summary = await build_daily_summary(
+        db, target_date=date, tz_offset_minutes=tz_offset_minutes, scope=scope
+    )
+    delivery = await send_whatsapp_gateway_message(cfg["owner_whatsapp_jid"], summary["eod_digest"])
+    return {
+        "owner_whatsapp_jid": cfg["owner_whatsapp_jid"],
+        "message": summary["eod_digest"],
+        "whatsapp_delivery": delivery,
+    }
+
+
+@router.post("/inventory/alerts/send-whatsapp")
+async def send_inventory_alerts_whatsapp(
+    lookback_days: int = 7,
+    db: AsyncSession = Depends(get_db),
+):
+    cfg = await get_owner_settings(db)
+    if not cfg["owner_whatsapp_jid"]:
+        raise HTTPException(
+            status_code=400,
+            detail="Owner WhatsApp JID is not configured. Set it in Settings → Owner WhatsApp Alerts first.",
+        )
+    alerts = await compute_demand_stock_alerts(db, lookback_days=max(1, min(30, lookback_days)))
+    if not alerts:
+        text = "Kiro OrderDesk Inventory Check: All SKUs are currently well stocked."
+    else:
+        lines = ["Kiro OrderDesk — Urgent Stock & Demand Alerts (Internal Only):"]
+        for al in alerts[:6]:
+            lines.append(f"• {al['owner_alert_message']}")
+        text = "\n".join(lines)
+    delivery = await send_whatsapp_gateway_message(cfg["owner_whatsapp_jid"], text)
+    return {
+        "owner_whatsapp_jid": cfg["owner_whatsapp_jid"],
+        "alert_count": len(alerts),
+        "message": text,
+        "whatsapp_delivery": delivery,
+    }
+
+
+@router.get("/export/orders.csv")
+async def export_orders_csv(status: Optional[str] = None, db: AsyncSession = Depends(get_db)):
+    customers = {c.id: c for c in (await db.execute(select(Customer))).scalars().all()}
+    stmt = select(Order).order_by(Order.created_at.desc())
+    if status:
+        stmt = stmt.where(Order.status == status)
+    orders = (await db.execute(stmt)).scalars().all()
+
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(
+        [
+            "order_id",
+            "date_utc",
+            "status",
+            "buyer_business",
+            "buyer_name",
+            "city",
+            "sku_code",
+            "product_name",
+            "requested_qty",
+            "filled_qty",
+            "unit",
+            "unit_price",
+            "line_total",
+            "order_total",
+            "approved_by",
+        ]
+    )
+    for o in orders:
+        if o.status == "superseded":
+            continue
+        cust = customers.get(o.customer_id)
+        dt_str = o.created_at.isoformat() if o.created_at else ""
+        items = o.structured_json.get("items") or []
+        if not items:
+            writer.writerow(
+                [
+                    o.id,
+                    dt_str,
+                    o.status,
+                    cust.business_name if cust else "",
+                    cust.name if cust else "",
+                    cust.city if cust else "",
+                    "",
+                    "Unparsed / Clarification",
+                    0,
+                    0,
+                    "",
+                    0,
+                    0,
+                    o.total_amount,
+                    o.approved_by or "",
+                ]
+            )
+            continue
+        for line in items:
+            writer.writerow(
+                [
+                    o.id,
+                    dt_str,
+                    o.status,
+                    cust.business_name if cust else "",
+                    cust.name if cust else "",
+                    cust.city if cust else "",
+                    line.get("sku_code", ""),
+                    line.get("name", line.get("raw_name", "")),
+                    line.get("requested_qty", line.get("qty", 0)),
+                    line.get("filled_qty", line.get("qty", 0)),
+                    line.get("unit", ""),
+                    line.get("unit_price", 0),
+                    line.get("line_total", 0),
+                    o.total_amount,
+                    o.approved_by or "",
+                ]
+            )
+
+    return Response(
+        content=buf.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="kiro-orderdesk-orders.csv"'},
+    )
+
+
+@router.get("/export/purchase-bills.csv")
+async def export_purchase_bills_csv(db: AsyncSession = Depends(get_db)):
+    bills = (await db.execute(select(PurchaseBill).order_by(PurchaseBill.created_at.desc()))).scalars().all()
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(
+        [
+            "bill_id",
+            "bill_number",
+            "bill_date",
+            "supplier_name",
+            "status",
+            "sku_code",
+            "product_name",
+            "qty",
+            "unit",
+            "unit_cost",
+            "line_cost",
+            "sell_price",
+            "line_margin",
+            "bill_estimated_cost",
+        ]
+    )
+    for b in bills:
+        for line in b.items_json or []:
+            writer.writerow(
+                [
+                    b.id,
+                    b.bill_number,
+                    b.bill_date,
+                    b.supplier_name,
+                    b.status,
+                    line.get("sku_code", ""),
+                    line.get("name", line.get("raw_name", "")),
+                    line.get("qty", 0),
+                    line.get("unit", ""),
+                    line.get("unit_cost", 0),
+                    line.get("line_cost", 0),
+                    line.get("sell_price", 0),
+                    line.get("line_margin", 0),
+                    b.estimated_cost,
+                ]
+            )
+    return Response(
+        content=buf.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="kiro-orderdesk-purchase-bills.csv"'},
+    )
+
     # Forward approved reply to NestJS WhatsApp Gateway
     settings = get_settings()
     wa_send_result: dict[str, Any] = {"sent": False, "reason": "Gateway unreachable"}
@@ -497,6 +793,273 @@ async def confirm_bill_endpoint(
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.delete("/purchase-bills/{bill_id}")
+async def delete_bill_endpoint(bill_id: str, db: AsyncSession = Depends(get_db)):
+    try:
+        await delete_draft_purchase_bill(db, bill_id)
+        return {"deleted": True, "bill_id": bill_id}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.post("/orders/{order_id}/resolve-items")
+async def resolve_order_items_endpoint(
+    order_id: str,
+    payload: OrderResolveItemsPayload,
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        return await resolve_order_items(db, order_id=order_id, resolutions=payload.resolutions)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.post("/customers/{customer_id}/payment")
+async def record_payment_endpoint(
+    customer_id: str,
+    payload: CustomerPaymentPayload,
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        return await record_customer_payment(
+            db,
+            customer_id=customer_id,
+            amount=payload.amount,
+            method=payload.method,
+            reference=payload.reference,
+            note=payload.note,
+            recorded_by=payload.recorded_by,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.get("/customers/{customer_id}/payments")
+async def list_customer_payments(customer_id: str, db: AsyncSession = Depends(get_db)):
+    res = await db.execute(
+        select(PaymentRecord)
+        .where(PaymentRecord.customer_id == customer_id)
+        .order_by(PaymentRecord.created_at.desc())
+        .limit(20)
+    )
+    return [
+        {
+            "id": p.id,
+            "customer_id": p.customer_id,
+            "amount": p.amount,
+            "method": p.method,
+            "reference": p.reference,
+            "note": p.note,
+            "recorded_by": p.recorded_by,
+            "created_at": p.created_at.isoformat() if p.created_at else None,
+        }
+        for p in res.scalars().all()
+    ]
+
+
+@router.get("/owner-settings")
+async def get_owner_settings_endpoint(db: AsyncSession = Depends(get_db)):
+    return await get_owner_settings(db)
+
+
+@router.put("/owner-settings")
+async def update_owner_settings_endpoint(
+    payload: OwnerSettingsPayload,
+    db: AsyncSession = Depends(get_db),
+):
+    return await update_owner_settings(
+        db,
+        owner_whatsapp_jid=payload.owner_whatsapp_jid,
+        auto_notify_owner_alerts=payload.auto_notify_owner_alerts,
+    )
+
+
+@router.post("/daily-summary/send-whatsapp")
+async def send_daily_summary_whatsapp(
+    date: Optional[str] = None,
+    tz_offset_minutes: int = 330,
+    scope: str = "day",
+    db: AsyncSession = Depends(get_db),
+):
+    cfg = await get_owner_settings(db)
+    if not cfg["owner_whatsapp_jid"]:
+        raise HTTPException(
+            status_code=400,
+            detail="Owner WhatsApp JID is not configured. Set it in Settings → Owner WhatsApp Alerts first.",
+        )
+    summary = await build_daily_summary(
+        db, target_date=date, tz_offset_minutes=tz_offset_minutes, scope=scope
+    )
+    delivery = await send_whatsapp_gateway_message(cfg["owner_whatsapp_jid"], summary["eod_digest"])
+    return {
+        "owner_whatsapp_jid": cfg["owner_whatsapp_jid"],
+        "message": summary["eod_digest"],
+        "whatsapp_delivery": delivery,
+    }
+
+
+@router.post("/inventory/alerts/send-whatsapp")
+async def send_inventory_alerts_whatsapp(
+    lookback_days: int = 7,
+    db: AsyncSession = Depends(get_db),
+):
+    cfg = await get_owner_settings(db)
+    if not cfg["owner_whatsapp_jid"]:
+        raise HTTPException(
+            status_code=400,
+            detail="Owner WhatsApp JID is not configured. Set it in Settings → Owner WhatsApp Alerts first.",
+        )
+    alerts = await compute_demand_stock_alerts(db, lookback_days=max(1, min(30, lookback_days)))
+    if not alerts:
+        text = "Kiro OrderDesk Inventory Check: All SKUs are currently well stocked."
+    else:
+        lines = ["Kiro OrderDesk — Urgent Stock & Demand Alerts (Internal Only):"]
+        for al in alerts[:6]:
+            lines.append(f"• {al['owner_alert_message']}")
+        text = "\n".join(lines)
+    delivery = await send_whatsapp_gateway_message(cfg["owner_whatsapp_jid"], text)
+    return {
+        "owner_whatsapp_jid": cfg["owner_whatsapp_jid"],
+        "alert_count": len(alerts),
+        "message": text,
+        "whatsapp_delivery": delivery,
+    }
+
+
+@router.get("/export/orders.csv")
+async def export_orders_csv(status: Optional[str] = None, db: AsyncSession = Depends(get_db)):
+    customers = {c.id: c for c in (await db.execute(select(Customer))).scalars().all()}
+    stmt = select(Order).order_by(Order.created_at.desc())
+    if status:
+        stmt = stmt.where(Order.status == status)
+    orders = (await db.execute(stmt)).scalars().all()
+
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(
+        [
+            "order_id",
+            "date_utc",
+            "status",
+            "buyer_business",
+            "buyer_name",
+            "city",
+            "sku_code",
+            "product_name",
+            "requested_qty",
+            "filled_qty",
+            "unit",
+            "unit_price",
+            "line_total",
+            "order_total",
+            "approved_by",
+        ]
+    )
+    for o in orders:
+        if o.status == "superseded":
+            continue
+        cust = customers.get(o.customer_id)
+        dt_str = o.created_at.isoformat() if o.created_at else ""
+        items = o.structured_json.get("items") or []
+        if not items:
+            writer.writerow(
+                [
+                    o.id,
+                    dt_str,
+                    o.status,
+                    cust.business_name if cust else "",
+                    cust.name if cust else "",
+                    cust.city if cust else "",
+                    "",
+                    "Unparsed / Clarification",
+                    0,
+                    0,
+                    "",
+                    0,
+                    0,
+                    o.total_amount,
+                    o.approved_by or "",
+                ]
+            )
+            continue
+        for line in items:
+            writer.writerow(
+                [
+                    o.id,
+                    dt_str,
+                    o.status,
+                    cust.business_name if cust else "",
+                    cust.name if cust else "",
+                    cust.city if cust else "",
+                    line.get("sku_code", ""),
+                    line.get("name", line.get("raw_name", "")),
+                    line.get("requested_qty", line.get("qty", 0)),
+                    line.get("filled_qty", line.get("qty", 0)),
+                    line.get("unit", ""),
+                    line.get("unit_price", 0),
+                    line.get("line_total", 0),
+                    o.total_amount,
+                    o.approved_by or "",
+                ]
+            )
+
+    return Response(
+        content=buf.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="kiro-orderdesk-orders.csv"'},
+    )
+
+
+@router.get("/export/purchase-bills.csv")
+async def export_purchase_bills_csv(db: AsyncSession = Depends(get_db)):
+    bills = (await db.execute(select(PurchaseBill).order_by(PurchaseBill.created_at.desc()))).scalars().all()
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(
+        [
+            "bill_id",
+            "bill_number",
+            "bill_date",
+            "supplier_name",
+            "status",
+            "sku_code",
+            "product_name",
+            "qty",
+            "unit",
+            "unit_cost",
+            "line_cost",
+            "sell_price",
+            "line_margin",
+            "bill_estimated_cost",
+        ]
+    )
+    for b in bills:
+        for line in b.items_json or []:
+            writer.writerow(
+                [
+                    b.id,
+                    b.bill_number,
+                    b.bill_date,
+                    b.supplier_name,
+                    b.status,
+                    line.get("sku_code", ""),
+                    line.get("name", line.get("raw_name", "")),
+                    line.get("qty", 0),
+                    line.get("unit", ""),
+                    line.get("unit_cost", 0),
+                    line.get("line_cost", 0),
+                    line.get("sell_price", 0),
+                    line.get("line_margin", 0),
+                    b.estimated_cost,
+                ]
+            )
+    return Response(
+        content=buf.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="kiro-orderdesk-purchase-bills.csv"'},
+    )
 
 
 @router.get("/customers")

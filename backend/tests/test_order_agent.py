@@ -1,9 +1,13 @@
+import io
 import pytest
 from httpx import ASGITransport, AsyncClient
+from PIL import Image
 
 from app.db.database import AsyncSessionLocal
+from app.db.models import Customer
 from app.db.seed import seed_database
 from app.main import app
+from app.services.image_utils import normalize_image_for_vision
 from app.services.order_agent import approve_and_commit_order, process_inbound_message
 from app.services.sie_client import sie_service
 
@@ -12,6 +16,11 @@ from app.services.sie_client import sie_service
 async def test_full_distributor_pipeline_and_rubric():
     await seed_database()
     async with AsyncSessionLocal() as db:
+        gupta = await db.get(Customer, "cust_gupta")
+        if gupta:
+            gupta.outstanding_balance = 55000.0
+            await db.commit()
+
         # 1. Messy Hinglish SKU match
         res1 = await process_inbound_message(
             db,
@@ -233,3 +242,118 @@ async def test_purchase_bill_restock_and_demand_alerts():
         # Re-confirming an already committed bill must fail cleanly
         reconfirm = await client.post(f"/api/v1/purchase-bills/{bill['id']}/confirm")
         assert reconfirm.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_payment_release_candidate_resolution_exports_and_vision_utils():
+    await seed_database()
+
+    # 1. Image vision normalizer resizes oversized photos and infers MIME
+    big_img = Image.new("RGB", (2400, 1200), color=(255, 255, 255))
+    buf = io.BytesIO()
+    big_img.save(buf, format="JPEG")
+    norm_bytes, norm_mime, meta = normalize_image_for_vision(
+        buf.getvalue(), filename="chit.jpg", media_mime="application/octet-stream"
+    )
+    assert norm_mime == "image/jpeg"
+    assert meta["normalized"] is True
+    assert max(meta["width"], meta["height"]) == 1600
+    assert len(norm_bytes) > 0
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        # 2. Candidate SKU resolution turns ambiguous order into pending_approval
+        unclear_res = await client.post(
+            "/api/v1/simulate",
+            data={
+                "phone_jid": "919820112233@s.whatsapp.net",
+                "sender_name": "Rajesh Sharma",
+                "input_format": "text",
+                "text": "Naya order: 4 atta aur 2 cold drink bhej do",
+            },
+        )
+        assert unclear_res.status_code == 200
+        unclear_body = unclear_res.json()
+        assert unclear_body["order_status"] == "needs_clarification"
+
+        resolved_res = await client.post(
+            f"/api/v1/orders/{unclear_body['order_id']}/resolve-items",
+            json={
+                "resolutions": [
+                    {"index": 0, "sku_code": "AASHIRVAAD-5KG", "qty": 4},
+                    {"index": 1, "sku_code": "THUMSUP-750ML-12", "qty": 2},
+                ]
+            },
+        )
+        assert resolved_res.status_code == 200
+        resolved_body = resolved_res.json()
+        assert resolved_body["status"] == "pending_approval"
+        assert resolved_body["total_amount"] == (4 * 235.0) + (2 * 430.0)
+
+        # 3. Payment recording reduces balance and unlocks held_credit orders
+        async with AsyncSessionLocal() as db_setup:
+            gupta = await db_setup.get(Customer, "cust_gupta")
+            if gupta:
+                gupta.outstanding_balance = 55000.0
+                await db_setup.commit()
+
+        held_res = await client.post(
+            "/api/v1/simulate",
+            data={
+                "phone_jid": "919811998877@s.whatsapp.net",
+                "sender_name": "Vikram Gupta",
+                "input_format": "text",
+                "text": "50 Maggi 48 peti bhej do",
+            },
+        )
+        assert held_res.status_code == 200
+        assert held_res.json()["order_status"] == "held_credit"
+
+        pay_res = await client.post(
+            "/api/v1/customers/cust_gupta/payment",
+            json={"amount": 45000.0, "method": "upi", "reference": "UTR-TEST-991"},
+        )
+        assert pay_res.status_code == 200
+        pay_body = pay_res.json()
+        assert pay_body["available_credit"] >= 45000.0
+        released_ids = [r["order_id"] for r in pay_body["released_orders"]]
+        assert held_res.json()["order_id"] in released_ids
+
+        # Restore seeded balance for cust_gupta so Case 5 demo remains a credit-hold showcase
+        async with AsyncSessionLocal() as db_restore:
+            gupta = await db_restore.get(Customer, "cust_gupta")
+            if gupta:
+                gupta.outstanding_balance = 55000.0
+                await db_restore.commit()
+
+        # 4. Draft purchase bill creation + deletion
+        draft_bill = (
+            await client.post(
+                "/api/v1/purchase-bills/analyze",
+                data={"input_format": "text", "text": "2 boxes Maggi 12 wala box"},
+            )
+        ).json()
+        del_bill = await client.delete(f"/api/v1/purchase-bills/{draft_bill['id']}")
+        assert del_bill.status_code == 200
+
+        # 5. CSV exports & owner settings
+        orders_csv = await client.get("/api/v1/export/orders.csv")
+        assert orders_csv.status_code == 200
+        assert "order_id,date_utc,status" in orders_csv.text
+
+        bills_csv = await client.get("/api/v1/export/purchase-bills.csv")
+        assert bills_csv.status_code == 200
+        assert "bill_id,bill_number" in bills_csv.text
+
+        owner_put = await client.put(
+            "/api/v1/owner-settings",
+            json={"owner_whatsapp_jid": "919820112233", "auto_notify_owner_alerts": True},
+        )
+        assert owner_put.status_code == 200
+        assert owner_put.json()["owner_whatsapp_jid"] == "919820112233@s.whatsapp.net"
+        assert owner_put.json()["auto_notify_owner_alerts"] is True
+
+        # Reset owner config cleanly
+        await client.put(
+            "/api/v1/owner-settings",
+            json={"owner_whatsapp_jid": "", "auto_notify_owner_alerts": False},
+        )

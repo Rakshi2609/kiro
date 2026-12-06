@@ -5,12 +5,16 @@ import {
   AlertTriangle,
   Boxes,
   CheckCircle2,
+  Download,
   FileUp,
   IndianRupee,
   Receipt,
   Search,
+  Send,
   Sparkles,
+  Trash2,
   Users,
+  Wallet,
   X,
 } from "lucide-react";
 import { AppHeader } from "@/components/AppHeader";
@@ -19,14 +23,19 @@ import {
   CatalogItem,
   confirmPurchaseBill,
   CustomerLedger,
+  deleteDraftPurchaseBill,
   DemandStockAlert,
   fetchCatalog,
   fetchCustomers,
   fetchHealth,
   fetchInventoryAlerts,
   fetchPurchaseBills,
+  getPurchaseBillsCsvUrl,
   HealthStatus,
   PurchaseBill,
+  PurchaseBillItem,
+  recordCustomerPayment,
+  sendInventoryAlertsWhatsApp,
 } from "@/lib/api";
 
 const SAMPLE_BILL_TEXT = `Supplier: Metro Wholesale Distributors
@@ -52,6 +61,15 @@ export default function LedgerPage() {
   const [busyBill, setBusyBill] = useState(false);
   const [billBanner, setBillBanner] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
+
+  // Payment settlement state
+  const [payingCustomerId, setPayingCustomerId] = useState<string | null>(null);
+  const [payAmount, setPayAmount] = useState("");
+  const [payMethod, setPayMethod] = useState("upi");
+  const [payRef, setPayRef] = useState("");
+  const [busyPay, setBusyPay] = useState(false);
+  const [ledgerBanner, setLedgerBanner] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+  const [sendingWaAlerts, setSendingWaAlerts] = useState(false);
 
   const loadData = useCallback(async () => {
     try {
@@ -129,6 +147,118 @@ export default function LedgerPage() {
     }
   };
 
+  const updateDraftItem = (idx: number, patch: Partial<PurchaseBillItem>) => {
+    setDraftBill((prev) => {
+      if (!prev || prev.status === "committed") return prev;
+      const items = prev.items.map((it, i) => {
+        if (i !== idx) return it;
+        const merged = { ...it, ...patch };
+        if (patch.sku_code) {
+          const sku = catalog.find((c) => c.sku_code === patch.sku_code);
+          if (sku) {
+            merged.name = sku.name;
+            merged.unit = sku.unit;
+            merged.current_stock = sku.stock_qty;
+            merged.sell_price = sku.unit_price;
+            if (patch.unit_cost === undefined) {
+              merged.unit_cost = sku.cost_price ?? Math.round(sku.unit_price * 0.84 * 100) / 100;
+            }
+          }
+        }
+        const qty = Math.max(0, Number(merged.qty) || 0);
+        const unitCost = Math.max(0, Number(merged.unit_cost) || 0);
+        const sellPrice = Math.max(0, Number(merged.sell_price) || 0);
+        merged.qty = qty;
+        merged.unit_cost = unitCost;
+        merged.projected_stock = (merged.current_stock || 0) + qty;
+        merged.line_cost = Math.round(qty * unitCost * 100) / 100;
+        merged.line_retail_value = Math.round(qty * sellPrice * 100) / 100;
+        merged.line_margin = Math.round((merged.line_retail_value - merged.line_cost) * 100) / 100;
+        return merged;
+      });
+      const estCost = Math.round(items.reduce((s, x) => s + x.line_cost, 0) * 100) / 100;
+      const estRetail = Math.round(items.reduce((s, x) => s + x.line_retail_value, 0) * 100) / 100;
+      const estMargin = Math.round((estRetail - estCost) * 100) / 100;
+      return {
+        ...prev,
+        items,
+        estimated_cost: estCost,
+        estimated_retail_value: estRetail,
+        estimated_margin: estMargin,
+        margin_pct: estRetail > 0 ? Math.round((estMargin / estRetail) * 1000) / 10 : 0,
+      };
+    });
+  };
+
+  const handleDiscardDraft = async () => {
+    if (!draftBill || draftBill.status === "committed") return;
+    setBusyBill(true);
+    try {
+      await deleteDraftPurchaseBill(draftBill.id);
+      setDraftBill(null);
+      await loadData();
+      setBillBanner({ type: "ok", text: "Discarded draft purchase bill." });
+    } catch (err: unknown) {
+      setBillBanner({ type: "err", text: err instanceof Error ? err.message : "Failed to discard" });
+    } finally {
+      setBusyBill(false);
+    }
+  };
+
+  const handleRecordPayment = async (e: React.FormEvent, customerId: string) => {
+    e.preventDefault();
+    const amt = Number(payAmount);
+    if (!amt || amt <= 0) return;
+    setBusyPay(true);
+    setLedgerBanner(null);
+    try {
+      const res = await recordCustomerPayment(customerId, {
+        amount: amt,
+        method: payMethod,
+        reference: payRef,
+      });
+      setPayingCustomerId(null);
+      setPayAmount("");
+      setPayRef("");
+      await loadData();
+      const releasedCount = res.released_orders?.length || 0;
+      setLedgerBanner({
+        type: "ok",
+        text: `Recorded ₹${amt.toLocaleString("en-IN")} payment from ${res.business_name}. Available credit is now ₹${res.available_credit.toLocaleString("en-IN")}${
+          releasedCount > 0 ? ` — ${releasedCount} held order(s) unlocked for approval in Order Desk!` : "."
+        }`,
+      });
+    } catch (err: unknown) {
+      setLedgerBanner({
+        type: "err",
+        text: err instanceof Error ? err.message : "Failed to record payment",
+      });
+    } finally {
+      setBusyPay(false);
+    }
+  };
+
+  const handleSendAlertsWhatsApp = async () => {
+    setSendingWaAlerts(true);
+    setLedgerBanner(null);
+    try {
+      const res = await sendInventoryAlertsWhatsApp(7);
+      setLedgerBanner({
+        type: res.whatsapp_delivery?.sent ? "ok" : "err",
+        text: res.whatsapp_delivery?.sent
+          ? `Sent ${res.alert_count} owner stock alert(s) to ${res.owner_whatsapp_jid}.`
+          : `Alert generated (${res.whatsapp_delivery?.reason || "WhatsApp offline"}).`,
+      });
+    } catch (err: unknown) {
+      setLedgerBanner({
+        type: "err",
+        text: err instanceof Error ? err.message : "Failed to send owner alerts",
+      });
+    } finally {
+      setSendingWaAlerts(false);
+    }
+  };
+
   const filteredCatalog = useMemo(() => {
     if (!query.trim()) return catalog;
     const q = query.toLowerCase();
@@ -152,9 +282,21 @@ export default function LedgerPage() {
               <Users className="h-4 w-4 text-zinc-700" /> Buyer Credit Ledger ({customers.length})
             </h1>
             <span className="text-xs text-zinc-500">
-              Updates live whenever orders are approved in Order Desk
+              Record buyer payments to unlock credit-held orders live
             </span>
           </div>
+
+          {ledgerBanner && (
+            <div
+              className={`rounded-md border px-3.5 py-2.5 text-xs font-medium ${
+                ledgerBanner.type === "ok"
+                  ? "border-[#b7d9c6] bg-[#eef6f1] text-[#14532d]"
+                  : "border-red-300 bg-[#fef2f2] text-[#991b1b]"
+              }`}
+            >
+              {ledgerBanner.text}
+            </div>
+          )}
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {customers.map((c) => {
@@ -202,6 +344,67 @@ export default function LedgerPage() {
                       <span>Limit: ₹{c.credit_limit.toLocaleString("en-IN")}</span>
                     </div>
                   </div>
+
+                  {payingCustomerId === c.id ? (
+                    <form onSubmit={(e) => handleRecordPayment(e, c.id)} className="space-y-2 border-t border-zinc-200 pt-2.5 text-xs">
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <input
+                          type="number"
+                          min="1"
+                          step="1"
+                          required
+                          value={payAmount}
+                          onChange={(e) => setPayAmount(e.target.value)}
+                          placeholder="Amount ₹"
+                          className="rounded border border-zinc-300 px-2 py-1 text-xs"
+                        />
+                        <select
+                          value={payMethod}
+                          onChange={(e) => setPayMethod(e.target.value)}
+                          className="rounded border border-zinc-300 bg-white px-2 py-1 text-xs"
+                        >
+                          <option value="upi">UPI</option>
+                          <option value="neft">NEFT/RTGS</option>
+                          <option value="cash">Cash</option>
+                          <option value="cheque">Cheque</option>
+                        </select>
+                      </div>
+                      <input
+                        type="text"
+                        value={payRef}
+                        onChange={(e) => setPayRef(e.target.value)}
+                        placeholder="UTR / Ref (optional)"
+                        className="w-full rounded border border-zinc-300 px-2 py-1 text-xs"
+                      />
+                      <div className="flex gap-1.5">
+                        <button
+                          type="submit"
+                          disabled={busyPay}
+                          className="flex-1 rounded bg-[#1f6f4a] px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-[#195a3c] disabled:opacity-40"
+                        >
+                          {busyPay ? "Saving..." : "Save Payment"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPayingCustomerId(null)}
+                          className="rounded border border-zinc-300 px-2.5 py-1.5 text-[11px] text-zinc-700"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPayingCustomerId(c.id);
+                        setPayAmount(c.outstanding_balance > 0 ? String(Math.min(c.outstanding_balance, 30000)) : "5000");
+                      }}
+                      className="touch-target inline-flex w-full items-center justify-center gap-1.5 rounded border border-zinc-300 bg-zinc-50 px-2.5 py-1.5 text-[11px] font-semibold text-zinc-800 hover:bg-zinc-100"
+                    >
+                      <Wallet className="h-3.5 w-3.5" /> Record Payment
+                    </button>
+                  )}
                 </div>
               );
             })}
@@ -215,12 +418,23 @@ export default function LedgerPage() {
               <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#92400e]">
                 <AlertTriangle className="h-4 w-4" /> Owner Stock & Demand Alerts (Internal Only — Hidden From Buyers)
               </div>
-              <span className="text-[11px] font-semibold text-[#92400e]">
-                Est. Total Reorder Budget: ₹
-                {alerts
-                  .reduce((sum, a) => sum + a.estimated_reorder_cost, 0)
-                  .toLocaleString("en-IN", { maximumFractionDigits: 0 })}
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-semibold text-[#92400e]">
+                  Est. Total Reorder Budget: ₹
+                  {alerts
+                    .reduce((sum, a) => sum + a.estimated_reorder_cost, 0)
+                    .toLocaleString("en-IN", { maximumFractionDigits: 0 })}
+                </span>
+                <button
+                  type="button"
+                  disabled={sendingWaAlerts}
+                  onClick={handleSendAlertsWhatsApp}
+                  className="inline-flex items-center gap-1 rounded border border-amber-400 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#92400e] hover:bg-amber-50 disabled:opacity-40"
+                >
+                  <Send className="h-3 w-3" />
+                  {sendingWaAlerts ? "Sending..." : "WhatsApp Owner"}
+                </button>
+              </div>
             </div>
             <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2 lg:grid-cols-3">
               {alerts.slice(0, 6).map((al) => (
@@ -268,17 +482,26 @@ export default function LedgerPage() {
                 estimate procurement cost & profit margin, and restock inventory in one click.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                setSupplierName("Metro Wholesale Distributors");
-                setBillText(SAMPLE_BILL_TEXT);
-                setBillFormat("text");
-              }}
-              className="tap-target inline-flex items-center gap-1.5 rounded-md border border-zinc-300 bg-zinc-50 px-3 py-1.5 text-xs font-semibold text-zinc-800 hover:bg-zinc-100"
-            >
-              <Sparkles className="h-3.5 w-3.5 text-[#1f6f4a]" /> Load Sample Bill
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <a
+                href={getPurchaseBillsCsvUrl()}
+                download
+                className="tap-target inline-flex items-center gap-1.5 rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-800 hover:bg-zinc-100"
+              >
+                <Download className="h-3.5 w-3.5" /> Export Bills CSV
+              </a>
+              <button
+                type="button"
+                onClick={() => {
+                  setSupplierName("Metro Wholesale Distributors");
+                  setBillText(SAMPLE_BILL_TEXT);
+                  setBillFormat("text");
+                }}
+                className="tap-target inline-flex items-center gap-1.5 rounded-md border border-zinc-300 bg-zinc-50 px-3 py-1.5 text-xs font-semibold text-zinc-800 hover:bg-zinc-100"
+              >
+                <Sparkles className="h-3.5 w-3.5 text-[#1f6f4a]" /> Load Sample Bill
+              </button>
+            </div>
           </div>
 
           {billBanner && (
@@ -394,21 +617,57 @@ export default function LedgerPage() {
                         {draftBill.items.map((it, idx) => (
                           <tr key={idx}>
                             <td className="px-3 py-2">
-                              <div className="font-mono font-bold text-zinc-900">
-                                {it.sku_code || "UNMATCHED"}
-                              </div>
-                              <div className="text-[11px] text-zinc-500">
-                                {it.name} ({it.cost_source === "extracted_from_bill" ? "bill rate" : "catalog est."})
-                              </div>
+                              {draftBill.status === "committed" ? (
+                                <>
+                                  <div className="font-mono font-bold text-zinc-900">
+                                    {it.sku_code || "UNMATCHED"}
+                                  </div>
+                                  <div className="text-[11px] text-zinc-500">{it.name}</div>
+                                </>
+                              ) : (
+                                <select
+                                  value={it.sku_code || ""}
+                                  onChange={(e) => updateDraftItem(idx, { sku_code: e.target.value })}
+                                  className="w-full max-w-[230px] rounded border border-zinc-300 bg-white px-2 py-1 text-[11px] font-semibold text-zinc-900"
+                                >
+                                  <option value="">-- Unmatched ({it.raw_name}) --</option>
+                                  {catalog.map((c) => (
+                                    <option key={c.sku_code} value={c.sku_code}>
+                                      {c.sku_code} · {c.name}
+                                    </option>
+                                  ))}
+                                </select>
+                              )}
                             </td>
                             <td className="px-3 py-2 text-right font-semibold">
-                              +{it.qty} {it.unit}
+                              {draftBill.status === "committed" ? (
+                                `+${it.qty} ${it.unit}`
+                              ) : (
+                                <input
+                                  type="number"
+                                  min="0"
+                                  value={it.qty}
+                                  onChange={(e) => updateDraftItem(idx, { qty: Number(e.target.value) })}
+                                  className="w-16 rounded border border-zinc-300 px-1.5 py-1 text-right text-xs"
+                                />
+                              )}
                             </td>
                             <td className="px-3 py-2 text-right text-zinc-600">
                               {it.current_stock} → <strong className="text-[#1f6f4a]">{it.projected_stock}</strong>
                             </td>
                             <td className="px-3 py-2 text-right">
-                              ₹{it.unit_cost.toLocaleString("en-IN")}
+                              {draftBill.status === "committed" ? (
+                                `₹${it.unit_cost.toLocaleString("en-IN")}`
+                              ) : (
+                                <input
+                                  type="number"
+                                  min="0"
+                                  step="0.5"
+                                  value={it.unit_cost}
+                                  onChange={(e) => updateDraftItem(idx, { unit_cost: Number(e.target.value) })}
+                                  className="w-20 rounded border border-zinc-300 px-1.5 py-1 text-right text-xs"
+                                />
+                              )}
                             </td>
                             <td className="px-3 py-2 text-right font-bold text-zinc-900">
                               ₹{it.line_cost.toLocaleString("en-IN")}
@@ -419,7 +678,19 @@ export default function LedgerPage() {
                     </table>
                   </div>
 
-                  <div className="flex justify-end">
+                  <div className="flex flex-wrap justify-between gap-2">
+                    {draftBill.status !== "committed" ? (
+                      <button
+                        type="button"
+                        disabled={busyBill}
+                        onClick={handleDiscardDraft}
+                        className="touch-target inline-flex items-center gap-1 rounded-md border border-red-300 bg-[#fef2f2] px-3 py-2 text-xs font-semibold text-[#991b1b] hover:bg-red-100 disabled:opacity-40"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" /> Discard Draft
+                      </button>
+                    ) : (
+                      <span />
+                    )}
                     <button
                       type="button"
                       disabled={busyBill || draftBill.status === "committed" || draftBill.items.length === 0}

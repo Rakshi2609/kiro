@@ -1,8 +1,8 @@
-import base64
 import io
 import os
 import time
 from typing import Any, Optional
+import httpx
 from pypdf import PdfReader
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -10,16 +10,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.db.models import (
     AgentTrace,
+    AppSetting,
     ConversationThread,
     Customer,
     Message,
     Order,
+    PaymentRecord,
     SkuCatalog,
     utcnow,
 )
 from app.db.vectors import deterministic_local_embedding
 from app.services.context_gatekeeper import evaluate_context_gate
 from app.services.gemini_client import gemini_service
+from app.services.image_utils import infer_media_mime, normalize_image_for_vision
 from app.services.sie_client import sie_service
 from app.services.sku_matcher import match_sku_item
 
@@ -106,6 +109,7 @@ async def process_inbound_message(
     preprocessed_text = text.strip()
     preprocess_provider = "direct_text"
     preprocess_ms = 0
+    image_meta: dict[str, Any] = {}
 
     if input_format == "voice" and media_bytes:
         transcript, t_prov, t_ms = sie_service.transcribe_audio(media_bytes, media_filename or "voice.ogg")
@@ -117,14 +121,20 @@ async def process_inbound_message(
             preprocessed_text = transcript_hint
             preprocess_provider = "demo_audio_hint_fallback"
     elif input_format == "pdf" and media_bytes:
+        media_mime = infer_media_mime(media_filename, media_mime, fallback="application/pdf")
         pdf_txt = _extract_pdf_text(media_bytes)
         if pdf_txt:
             preprocessed_text = f"{preprocessed_text}\n{pdf_txt}".strip()
             preprocess_provider = "pypdf_text_extract"
-    elif input_format == "image" and not preprocessed_text and transcript_hint:
-        # Gemini multimodal handles image bytes directly in step 4; hint supports offline demo mode
-        preprocessed_text = transcript_hint
-        preprocess_provider = "image_ocr_fallback"
+    elif input_format == "image":
+        if media_bytes:
+            media_bytes, media_mime, image_meta = normalize_image_for_vision(
+                media_bytes, filename=media_filename, media_mime=media_mime
+            )
+        if not preprocessed_text and transcript_hint:
+            # Gemini multimodal handles image bytes directly in step 4; hint supports offline demo mode
+            preprocessed_text = transcript_hint
+            preprocess_provider = "image_ocr_fallback"
 
     gate_input_text = preprocessed_text or f"[{input_format} attachment]"
 
@@ -169,7 +179,7 @@ async def process_inbound_message(
         "multimodal_preprocess",
         preprocess_provider,
         preprocess_ms,
-        {"input_format": input_format, "normalized_text": gate_input_text},
+        {"input_format": input_format, "normalized_text": gate_input_text, "image_meta": image_meta},
     )
     await _add_trace(
         db,
@@ -425,6 +435,13 @@ async def process_inbound_message(
     await db.commit()
     await db.refresh(order)
 
+    if stock_notes:
+        await _maybe_notify_owner_stock_alert(
+            db,
+            business_name=customer.business_name,
+            stock_notes=stock_notes,
+        )
+
     return {
         "thread_id": thread.id,
         "message_id": inbound_msg.id,
@@ -514,3 +531,384 @@ async def approve_and_commit_order(
 
     customer = await db.get(Customer, order.customer_id)
     return order, customer.phone_jid if customer else ""
+
+
+def _evaluate_credit_and_reply(
+    *,
+    customer: Customer,
+    matched_lines: list[dict[str, Any]],
+    clarifications: list[str],
+    stock_notes: list[str],
+    order_total: float,
+    detected_lang: str,
+) -> dict[str, Any]:
+    """Shared credit/rule/reply/guard evaluation used by resolution and payment release."""
+    available_credit = round(customer.credit_limit - customer.outstanding_balance, 2)
+    order_total = round(order_total, 2)
+    rule_reasons: list[str] = list(stock_notes)
+
+    if not matched_lines or clarifications:
+        order_status = "needs_clarification"
+        if not matched_lines:
+            clarifications = list(clarifications) + [
+                "Order items clear nahi aaye — please item name aur quantity batayein?"
+            ]
+        rule_explanation = "Clarification required before pricing/committing order."
+        customer_rule_note = rule_explanation
+    elif order_total > available_credit:
+        order_status = "held_credit"
+        credit_rule_text = (
+            f"Order total Rs. {order_total:,.0f} exceeds available credit Rs. {available_credit:,.0f} "
+            f"(Limit Rs. {customer.credit_limit:,.0f} - Outstanding Rs. {customer.outstanding_balance:,.0f})"
+        )
+        rule_reasons.append(credit_rule_text)
+        rule_explanation = "; ".join(rule_reasons)
+        customer_rule_note = credit_rule_text
+    else:
+        order_status = "pending_approval"
+        matched_only = [m for m in matched_lines if m.get("status") == "matched"]
+        all_oos = bool(matched_only) and all(m.get("fill_status") == "out_of_stock" for m in matched_only)
+        stock_summary = (
+            "Requested items are currently out of stock (owner alerted; do not inform buyer)."
+            if all_oos
+            else ("Partial stock applied (owner alerted; do not inform buyer)." if stock_notes else "All items in stock.")
+        )
+        credit_rule_text = f"Within credit limit (Rs. {available_credit:,.0f} available)."
+        rule_reasons.append(f"{credit_rule_text} {stock_summary}")
+        rule_explanation = "; ".join(rule_reasons)
+        customer_rule_note = (
+            f"{credit_rule_text} Dispatch schedule confirmation will follow shortly."
+            if stock_notes
+            else f"{credit_rule_text} All items ready for dispatch review."
+        )
+
+    matched_summary = ", ".join(
+        f"{m.get('filled_qty', m.get('qty'))} {m.get('unit')} {m.get('sku_code', m.get('raw_name'))}"
+        for m in matched_lines
+        if m.get("status") == "matched"
+    ) or "Pending clarification"
+
+    draft_reply, _, _ = gemini_service.draft_reply(
+        buyer_name=customer.name.split()[0],
+        language=detected_lang,
+        order_status=order_status,
+        items_summary=matched_summary,
+        rule_explanation=customer_rule_note,
+        clarification_questions=clarifications,
+        total_amount=order_total,
+    )
+    guard_status, guard_reason, _, _ = sie_service.guard_reply(
+        reply_text=draft_reply,
+        order_status=order_status,
+        total_amount=order_total,
+    )
+    return {
+        "order_status": order_status,
+        "available_credit": available_credit,
+        "rule_explanation": rule_explanation,
+        "matched_summary": matched_summary,
+        "draft_reply": draft_reply,
+        "guard_status": guard_status,
+        "guard_reason": guard_reason,
+        "clarifications": clarifications,
+    }
+
+
+async def resolve_order_items(
+    db: AsyncSession,
+    order_id: str,
+    resolutions: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Allows ops to resolve ambiguous/unmatched items via candidate picker in Order Desk."""
+    order = await db.get(Order, order_id)
+    if not order:
+        raise ValueError("Order not found")
+    if order.status in {"approved", "rejected", "superseded"}:
+        raise ValueError(f"Order is already '{order.status}' and cannot be modified")
+
+    customer = await db.get(Customer, order.customer_id)
+    if not customer:
+        raise ValueError("Customer not found")
+
+    res_map = {int(r["index"]): r for r in resolutions if "index" in r and r.get("sku_code")}
+    current_items = list(order.structured_json.get("items", []))
+    updated_lines: list[dict[str, Any]] = []
+    clarifications: list[str] = []
+    stock_notes: list[str] = []
+    order_total = 0.0
+
+    for idx, line in enumerate(current_items):
+        chosen = res_map.get(idx)
+        if chosen:
+            sku_res = await db.execute(select(SkuCatalog).where(SkuCatalog.sku_code == chosen["sku_code"]))
+            sku = sku_res.scalar_one_or_none()
+            if not sku:
+                raise ValueError(f"Unknown SKU '{chosen['sku_code']}'")
+            qty = max(1, int(float(chosen.get("qty") or line.get("qty", 1) or 1)))
+            avail = int(sku.stock_qty)
+            filled_qty = qty
+            fill_status = "full"
+            if avail <= 0:
+                filled_qty = 0
+                fill_status = "out_of_stock"
+                stock_notes.append(f"{sku.sku_code} out of stock")
+            elif avail < qty:
+                filled_qty = avail
+                fill_status = "partial_fill"
+                stock_notes.append(f"{sku.sku_code}: requested {qty}, only {avail} in stock (partial fill)")
+            line_total = round(filled_qty * float(sku.unit_price), 2)
+            order_total += line_total
+            updated_lines.append(
+                {
+                    "status": "matched",
+                    "raw_name": line.get("raw_name", sku.name),
+                    "sku_code": sku.sku_code,
+                    "name": sku.name,
+                    "pack_size": sku.pack_size,
+                    "qty": qty,
+                    "requested_qty": qty,
+                    "filled_qty": filled_qty,
+                    "fill_status": fill_status,
+                    "unit": sku.unit,
+                    "unit_price": sku.unit_price,
+                    "available_stock": avail,
+                    "line_total": line_total,
+                    "confidence": 1.0,
+                    "provider": "ops_manual_resolution",
+                }
+            )
+        else:
+            if line.get("status") != "matched":
+                if line.get("clarification_question"):
+                    clarifications.append(line["clarification_question"])
+                updated_lines.append(line)
+            else:
+                qty = max(1, int(float(line.get("requested_qty", line.get("qty", 1)) or 1)))
+                sku_res = await db.execute(select(SkuCatalog).where(SkuCatalog.sku_code == line.get("sku_code")))
+                sku = sku_res.scalar_one_or_none()
+                avail = int(sku.stock_qty) if sku else int(line.get("available_stock", qty))
+                unit_price = float(sku.unit_price) if sku else float(line.get("unit_price", 0))
+                filled_qty = 0 if avail <= 0 else min(qty, avail)
+                fill_status = "out_of_stock" if avail <= 0 else ("partial_fill" if avail < qty else "full")
+                if fill_status == "out_of_stock":
+                    stock_notes.append(f"{line.get('sku_code')} out of stock")
+                elif fill_status == "partial_fill":
+                    stock_notes.append(f"{line.get('sku_code')}: requested {qty}, only {avail} in stock (partial fill)")
+                line_total = round(filled_qty * unit_price, 2)
+                order_total += line_total
+                updated_lines.append(
+                    {
+                        **line,
+                        "qty": qty,
+                        "requested_qty": qty,
+                        "filled_qty": filled_qty,
+                        "fill_status": fill_status,
+                        "available_stock": avail,
+                        "line_total": line_total,
+                    }
+                )
+
+    detected_lang = order.structured_json.get("detected_language", customer.preferred_language)
+    eval_res = _evaluate_credit_and_reply(
+        customer=customer,
+        matched_lines=updated_lines,
+        clarifications=clarifications,
+        stock_notes=stock_notes,
+        order_total=order_total,
+        detected_lang=detected_lang,
+    )
+
+    new_payload = {
+        **(order.structured_json or {}),
+        "items": updated_lines,
+        "total_amount": round(order_total, 2),
+        "credit_check": {
+            "credit_limit": customer.credit_limit,
+            "outstanding_balance": customer.outstanding_balance,
+            "available_credit": eval_res["available_credit"],
+            "passed": order_total <= eval_res["available_credit"],
+        },
+        "clarifications": eval_res["clarifications"],
+        "internal_stock_alerts": stock_notes,
+    }
+
+    order.structured_json = new_payload
+    order.total_amount = round(order_total, 2)
+    order.status = eval_res["order_status"]
+    order.rule_explanation = eval_res["rule_explanation"]
+    order.guard_status = eval_res["guard_status"]
+    order.guard_reason = eval_res["guard_reason"]
+    order.draft_reply = eval_res["draft_reply"]
+
+    thread = await db.get(ConversationThread, order.thread_id)
+    if thread:
+        thread.status = (
+            "awaiting_clarification"
+            if order.status == "needs_clarification"
+            else ("held_credit" if order.status == "held_credit" else "awaiting_approval")
+        )
+        thread.summary = f"{eval_res['matched_summary']} | Status: {order.status} | Total: Rs. {order.total_amount:,.0f}"
+        thread.last_activity_at = utcnow()
+
+    await db.commit()
+    await db.refresh(order)
+    return {
+        "order_id": order.id,
+        "status": order.status,
+        "total_amount": order.total_amount,
+        "guard_status": order.guard_status,
+        "draft_reply": order.draft_reply,
+        "structured_json": order.structured_json,
+    }
+
+
+async def record_customer_payment(
+    db: AsyncSession,
+    *,
+    customer_id: str,
+    amount: float,
+    method: str = "upi",
+    reference: str = "",
+    note: str = "",
+    recorded_by: str = "Distributor Ops",
+) -> dict[str, Any]:
+    """Logs a buyer payment, reduces outstanding balance, and unlocks eligible credit-held orders."""
+    if amount <= 0:
+        raise ValueError("Payment amount must be greater than zero")
+    customer = await db.get(Customer, customer_id)
+    if not customer:
+        raise ValueError("Customer not found")
+
+    pay = PaymentRecord(
+        customer_id=customer.id,
+        amount=round(amount, 2),
+        method=method.strip() or "upi",
+        reference=reference.strip(),
+        note=note.strip(),
+        recorded_by=recorded_by.strip() or "Distributor Ops",
+    )
+    db.add(pay)
+
+    customer.outstanding_balance = max(0.0, round(customer.outstanding_balance - amount, 2))
+    available_credit = round(customer.credit_limit - customer.outstanding_balance, 2)
+
+    # Re-evaluate any held_credit orders for this customer
+    held_res = await db.execute(
+        select(Order)
+        .where(Order.customer_id == customer.id, Order.status == "held_credit")
+        .order_by(Order.created_at.asc())
+    )
+    released_orders: list[dict[str, Any]] = []
+    for ord_row in held_res.scalars().all():
+        if ord_row.total_amount <= available_credit:
+            lines = list(ord_row.structured_json.get("items", []))
+            stock_notes = list(ord_row.structured_json.get("internal_stock_alerts", []))
+            detected_lang = ord_row.structured_json.get("detected_language", customer.preferred_language)
+            eval_res = _evaluate_credit_and_reply(
+                customer=customer,
+                matched_lines=lines,
+                clarifications=[],
+                stock_notes=stock_notes,
+                order_total=ord_row.total_amount,
+                detected_lang=detected_lang,
+            )
+            ord_row.status = eval_res["order_status"]
+            ord_row.rule_explanation = f"Payment Rs. {amount:,.0f} recorded; {eval_res['rule_explanation']}"
+            ord_row.guard_status = eval_res["guard_status"]
+            ord_row.guard_reason = eval_res["guard_reason"]
+            ord_row.draft_reply = eval_res["draft_reply"]
+            ord_row.structured_json = {
+                **(ord_row.structured_json or {}),
+                "credit_check": {
+                    "credit_limit": customer.credit_limit,
+                    "outstanding_balance": customer.outstanding_balance,
+                    "available_credit": available_credit,
+                    "passed": True,
+                },
+            }
+            thr = await db.get(ConversationThread, ord_row.thread_id)
+            if thr:
+                thr.status = "awaiting_approval"
+                thr.last_activity_at = utcnow()
+            released_orders.append({"order_id": ord_row.id, "thread_id": ord_row.thread_id, "total_amount": ord_row.total_amount})
+
+    await db.commit()
+    await db.refresh(customer)
+    await db.refresh(pay)
+    return {
+        "payment_id": pay.id,
+        "customer_id": customer.id,
+        "business_name": customer.business_name,
+        "amount": pay.amount,
+        "method": pay.method,
+        "outstanding_balance": customer.outstanding_balance,
+        "available_credit": available_credit,
+        "released_orders": released_orders,
+    }
+
+
+async def get_owner_settings(db: AsyncSession) -> dict[str, Any]:
+    rows = (await db.execute(select(AppSetting))).scalars().all()
+    kv = {r.key: r.value for r in rows}
+    return {
+        "owner_whatsapp_jid": kv.get("owner_whatsapp_jid", ""),
+        "auto_notify_owner_alerts": kv.get("auto_notify_owner_alerts", "false").lower() == "true",
+    }
+
+
+async def update_owner_settings(
+    db: AsyncSession,
+    *,
+    owner_whatsapp_jid: Optional[str] = None,
+    auto_notify_owner_alerts: Optional[bool] = None,
+) -> dict[str, Any]:
+    updates: dict[str, str] = {}
+    if owner_whatsapp_jid is not None:
+        raw = owner_whatsapp_jid.strip()
+        if raw and "@" not in raw:
+            digits = "".join(ch for ch in raw if ch.isdigit())
+            raw = f"{digits}@s.whatsapp.net" if digits else ""
+        updates["owner_whatsapp_jid"] = raw
+    if auto_notify_owner_alerts is not None:
+        updates["auto_notify_owner_alerts"] = "true" if auto_notify_owner_alerts else "false"
+
+    for k, v in updates.items():
+        existing = await db.get(AppSetting, k)
+        if existing:
+            existing.value = v
+        else:
+            db.add(AppSetting(key=k, value=v))
+    await db.commit()
+    return await get_owner_settings(db)
+
+
+async def send_whatsapp_gateway_message(jid: str, text: str) -> dict[str, Any]:
+    if not jid:
+        return {"sent": False, "reason": "No WhatsApp JID configured"}
+    settings = get_settings()
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            r = await client.post(
+                f"{settings.wa_gateway_url.rstrip('/')}/wa/send",
+                json={"jid": jid, "text": text},
+            )
+            return r.json()
+    except Exception as exc:
+        return {"sent": False, "reason": str(exc)}
+
+
+async def _maybe_notify_owner_stock_alert(
+    db: AsyncSession,
+    *,
+    business_name: str,
+    stock_notes: list[str],
+) -> None:
+    cfg = await get_owner_settings(db)
+    if not cfg["auto_notify_owner_alerts"] or not cfg["owner_whatsapp_jid"]:
+        return
+    msg = (
+        f"[Kiro OrderDesk Owner Stock Alert]\n"
+        f"Buyer: {business_name}\n"
+        f"Shortage detected (buyer NOT informed): {'; '.join(stock_notes)}"
+    )
+    await send_whatsapp_gateway_message(cfg["owner_whatsapp_jid"], msg)

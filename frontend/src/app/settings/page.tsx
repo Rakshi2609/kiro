@@ -13,7 +13,14 @@ import {
   Smartphone,
 } from "lucide-react";
 import { AppHeader } from "@/components/AppHeader";
-import { BACKEND_URL, fetchHealth, HealthStatus, WA_GATEWAY_URL } from "@/lib/api";
+import {
+  BACKEND_URL,
+  fetchHealth,
+  fetchOwnerSettings,
+  HealthStatus,
+  updateOwnerSettings,
+  WA_GATEWAY_URL,
+} from "@/lib/api";
 
 interface WaStatus {
   status: string;
@@ -44,11 +51,23 @@ export default function SettingsPage() {
   const [busy, setBusy] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [ownerJid, setOwnerJid] = useState("");
+  const [autoNotifyOwner, setAutoNotifyOwner] = useState(false);
   const configInitializedRef = useRef(false);
+  const ownerInitializedRef = useRef(false);
 
   const loadStatus = useCallback(async () => {
     try {
       fetchHealth().then(setHealth).catch(() => {});
+      if (!ownerInitializedRef.current) {
+        fetchOwnerSettings()
+          .then((os) => {
+            setOwnerJid(os.owner_whatsapp_jid || "");
+            setAutoNotifyOwner(Boolean(os.auto_notify_owner_alerts));
+            ownerInitializedRef.current = true;
+          })
+          .catch(() => {});
+      }
       const r = await fetch(`${WA_GATEWAY_URL}/wa/status`, { cache: "no-store" });
       if (r.ok) {
         const data: WaStatus = await r.json();
@@ -171,6 +190,23 @@ export default function SettingsPage() {
       }
     } catch {
       setMessage("WhatsApp Gateway (:3001) is unreachable.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveOwnerAlertConfig = async () => {
+    setBusy(true);
+    try {
+      const updated = await updateOwnerSettings({
+        owner_whatsapp_jid: ownerJid,
+        auto_notify_owner_alerts: autoNotifyOwner,
+      });
+      setOwnerJid(updated.owner_whatsapp_jid);
+      setAutoNotifyOwner(updated.auto_notify_owner_alerts);
+      setMessage("Saved Owner WhatsApp Alert settings.");
+    } catch {
+      setMessage("Failed to save Owner WhatsApp settings.");
     } finally {
       setBusy(false);
     }
@@ -381,6 +417,40 @@ export default function SettingsPage() {
               Save Allowlist Config
             </button>
           </div>
+        </div>
+
+        <div className="rounded-lg border border-zinc-200 bg-white p-5 space-y-3">
+          <div className="flex items-center gap-2 text-sm font-bold text-zinc-900">
+            <Smartphone className="h-4 w-4 text-[#1f6f4a]" /> Owner WhatsApp Alerts & EOD Digest Recipient
+          </div>
+          <p className="text-xs text-zinc-600">
+            Receive internal low-stock demand alerts (never shared with buyers) and one-click Daily Summary reports on the owner&apos;s WhatsApp.
+          </p>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <input
+              type="text"
+              value={ownerJid}
+              onChange={(e) => setOwnerJid(e.target.value)}
+              placeholder="Owner WhatsApp number, e.g. 919820112233"
+              className="touch-target flex-1 rounded-md border border-zinc-300 bg-white px-3 py-2 text-xs text-zinc-900"
+            />
+            <button
+              type="button"
+              onClick={saveOwnerAlertConfig}
+              disabled={busy}
+              className="touch-target rounded-md bg-[#1f6f4a] px-4 py-2 text-xs font-semibold text-white hover:bg-[#195a3c]"
+            >
+              Save Owner Config
+            </button>
+          </div>
+          <label className="touch-target flex items-center gap-2 text-xs text-zinc-700">
+            <input
+              type="checkbox"
+              checked={autoNotifyOwner}
+              onChange={(e) => setAutoNotifyOwner(e.target.checked)}
+            />
+            Automatically alert owner on WhatsApp whenever an incoming order hits low/out-of-stock
+          </label>
         </div>
       </div>
     </div>

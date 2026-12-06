@@ -10,12 +10,14 @@ import {
   CheckCircle2,
   Clock,
   Copy,
+  Download,
   FileText,
   GitBranch,
   Image as ImageIcon,
   MessageSquare,
   Mic,
   Package,
+  Send,
   ShieldAlert,
   ShieldCheck,
   TrendingUp,
@@ -26,7 +28,9 @@ import {
   DailySummary,
   fetchDailySummary,
   fetchHealth,
+  getOrdersCsvUrl,
   HealthStatus,
+  sendDailySummaryWhatsApp,
 } from "@/lib/api";
 
 function formatCurrency(val: number) {
@@ -90,6 +94,8 @@ export default function DailySummaryPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [copiedDigest, setCopiedDigest] = useState(false);
+  const [sendingDigest, setSendingDigest] = useState(false);
+  const [digestStatus, setDigestStatus] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -122,6 +128,28 @@ export default function DailySummaryPage() {
     await navigator.clipboard.writeText(summary.eod_digest);
     setCopiedDigest(true);
     setTimeout(() => setCopiedDigest(false), 1800);
+  };
+
+  const handleSendDigestWhatsApp = async () => {
+    setSendingDigest(true);
+    setDigestStatus(null);
+    try {
+      const tzOffsetMinutes = -new Date().getTimezoneOffset();
+      const res = await sendDailySummaryWhatsApp({
+        date: selectedDate,
+        tzOffsetMinutes,
+        scope,
+      });
+      setDigestStatus(
+        res.whatsapp_delivery?.sent
+          ? `Sent EOD summary on WhatsApp to ${res.owner_whatsapp_jid}.`
+          : `Prepared summary (WhatsApp not sent: ${res.whatsapp_delivery?.reason || "gateway disconnected"}).`
+      );
+    } catch (err: unknown) {
+      setDigestStatus(err instanceof Error ? err.message : "Failed to send WhatsApp digest");
+    } finally {
+      setSendingDigest(false);
+    }
   };
 
   const m = summary?.metrics;
@@ -204,23 +232,46 @@ export default function DailySummaryPage() {
                 </code>
               )}
             </div>
-            <button
-              type="button"
-              onClick={copyDigest}
-              disabled={!summary?.eod_digest}
-              className="tap-target inline-flex items-center gap-1.5 rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-800 hover:bg-zinc-100 disabled:opacity-40"
-            >
-              {copiedDigest ? (
-                <>
-                  <Check className="h-3.5 w-3.5 text-[#1f6f4a]" /> Copied Digest
-                </>
-              ) : (
-                <>
-                  <Copy className="h-3.5 w-3.5" /> Copy EOD Digest
-                </>
-              )}
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <a
+                href={getOrdersCsvUrl()}
+                download
+                className="tap-target inline-flex items-center gap-1.5 rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-800 hover:bg-zinc-100"
+              >
+                <Download className="h-3.5 w-3.5" /> Export Orders CSV
+              </a>
+              <button
+                type="button"
+                onClick={handleSendDigestWhatsApp}
+                disabled={sendingDigest || !summary?.eod_digest}
+                className="tap-target inline-flex items-center gap-1.5 rounded-md bg-[#1f6f4a] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#195a3c] disabled:opacity-40"
+              >
+                <Send className="h-3.5 w-3.5" />
+                {sendingDigest ? "Sending..." : "Send to Owner WA"}
+              </button>
+              <button
+                type="button"
+                onClick={copyDigest}
+                disabled={!summary?.eod_digest}
+                className="tap-target inline-flex items-center gap-1.5 rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-800 hover:bg-zinc-100 disabled:opacity-40"
+              >
+                {copiedDigest ? (
+                  <>
+                    <Check className="h-3.5 w-3.5 text-[#1f6f4a]" /> Copied Digest
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3.5 w-3.5" /> Copy EOD Digest
+                  </>
+                )}
+              </button>
+            </div>
           </div>
+          {digestStatus && (
+            <div className="rounded border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs text-zinc-700">
+              {digestStatus}
+            </div>
+          )}
           <pre className="whitespace-pre-wrap rounded-md border border-zinc-200 bg-zinc-50 p-3.5 font-sans text-xs leading-relaxed text-zinc-800 sm:text-sm">
             {loading && !summary ? "Generating daily summary..." : summary?.eod_digest || "No summary available."}
           </pre>

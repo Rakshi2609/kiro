@@ -173,3 +173,26 @@ class PurchaseBill(Base):
     provider: Mapped[str] = mapped_column(String(64), default="local_bill_parser")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     committed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class PaymentRecord(Base):
+    """Buyer payment / credit settlement entries that release held credit."""
+    __tablename__ = "payment_records"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: gen_id("pay"))
+    customer_id: Mapped[str] = mapped_column(ForeignKey("customers.id"), index=True)
+    amount: Mapped[float] = mapped_column(Float)
+    method: Mapped[str] = mapped_column(String(32), default="upi")  # upi | neft | cash | cheque
+    reference: Mapped[str] = mapped_column(String(120), default="")
+    note: Mapped[str] = mapped_column(Text, default="")
+    recorded_by: Mapped[str] = mapped_column(String(120), default="Distributor Ops")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class AppSetting(Base):
+    """Key-value operational configuration (e.g., owner WhatsApp alert JID)."""
+    __tablename__ = "app_settings"
+
+    key: Mapped[str] = mapped_column(String(120), primary_key=True)
+    value: Mapped[str] = mapped_column(Text, default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)

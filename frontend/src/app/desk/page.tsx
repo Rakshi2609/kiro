@@ -25,13 +25,16 @@ import {
 import { AppHeader } from "@/components/AppHeader";
 import {
   approveOrder,
+  CatalogItem,
   CustomerLedger,
+  fetchCatalog,
   fetchCustomers,
   fetchHealth,
   fetchThreadDetail,
   fetchThreads,
   HealthStatus,
   rejectOrder,
+  resolveOrderItems,
   runDemoCase,
   simulateMessage,
   ThreadDetail,
@@ -127,6 +130,7 @@ export default function OrderDeskPage() {
 
   const [simBuyer, setSimBuyer] = useState("919820112233@s.whatsapp.net|Rajesh Sharma");
   const [customers, setCustomers] = useState<CustomerLedger[]>([]);
+  const [catalog, setCatalog] = useState<CatalogItem[]>([]);
   const [simFormat, setSimFormat] = useState("text");
   const [simText, setSimText] = useState("");
   const [simFile, setSimFile] = useState<File | null>(null);
@@ -135,14 +139,16 @@ export default function OrderDeskPage() {
 
   const loadAll = useCallback(async (focusThreadId?: string) => {
     try {
-      const [h, list, custList] = await Promise.all([
+      const [h, list, custList, catList] = await Promise.all([
         fetchHealth(),
         fetchThreads(),
         fetchCustomers().catch(() => [] as CustomerLedger[]),
+        fetchCatalog().catch(() => [] as CatalogItem[]),
       ]);
       setHealth(h);
       setThreads(list);
       if (custList.length > 0) setCustomers(custList);
+      if (catList.length > 0) setCatalog(catList);
       const target = focusThreadId || selectedIdRef.current || list[0]?.id;
       if (target) {
         selectedIdRef.current = target;
@@ -313,6 +319,28 @@ export default function OrderDeskPage() {
       setToast({ type: "ok", text: "Order marked rejected." });
     } catch (err: unknown) {
       setToast({ type: "err", text: err instanceof Error ? err.message : "Reject failed" });
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleResolveCandidate = async (index: number, skuCode: string, qty?: number) => {
+    const order = detail?.orders[0];
+    if (!order || !skuCode) return;
+    setBusyAction(`resolve_${index}`);
+    setToast(null);
+    try {
+      const res = await resolveOrderItems(order.id, [{ index, sku_code: skuCode, qty }]);
+      await loadAll(detail?.thread.id);
+      setToast({
+        type: "ok",
+        text: `Resolved item to ${skuCode} -> Status: ${res.status}`,
+      });
+    } catch (err: unknown) {
+      setToast({
+        type: "err",
+        text: err instanceof Error ? err.message : "Failed to resolve item",
+      });
     } finally {
       setBusyAction(null);
     }
@@ -820,9 +848,46 @@ export default function OrderDeskPage() {
                         </span>
                       </div>
                     ) : (
-                      <div className="mt-1.5 flex items-start gap-1.5 text-[#92400e]">
-                        <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                        <span>Ask instead of guessing: {item.clarification_question}</span>
+                      <div className="mt-1.5 space-y-2">
+                        <div className="flex items-start gap-1.5 text-[#92400e]">
+                          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                          <span>Ask instead of guessing: {item.clarification_question}</span>
+                        </div>
+                        {latestOrder.status !== "approved" && latestOrder.status !== "rejected" && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {(item.candidates || []).map((cand) => (
+                              <button
+                                key={cand.sku_code}
+                                type="button"
+                                disabled={busyAction !== null}
+                                onClick={() => handleResolveCandidate(idx, cand.sku_code, item.qty)}
+                                className="rounded border border-zinc-300 bg-white px-2 py-1 text-[10px] font-semibold text-zinc-800 hover:border-[#1f6f4a] hover:bg-[#eef6f1] hover:text-[#14532d] disabled:opacity-40"
+                              >
+                                Use {cand.sku_code} ({Math.round(cand.confidence * 100)}%)
+                              </button>
+                            ))}
+                            {catalog.length > 0 && (
+                              <select
+                                defaultValue=""
+                                disabled={busyAction !== null}
+                                onChange={(e) => {
+                                  if (e.target.value) {
+                                    handleResolveCandidate(idx, e.target.value, item.qty);
+                                    e.target.value = "";
+                                  }
+                                }}
+                                className="rounded border border-zinc-300 bg-white px-2 py-1 text-[10px] text-zinc-700"
+                              >
+                                <option value="">Pick any SKU...</option>
+                                {catalog.map((s) => (
+                                  <option key={s.sku_code} value={s.sku_code}>
+                                    {s.sku_code} — {s.name}
+                                  </option>
+                                ))}
+                              </select>
+                            )}
+                          </div>
+                        )}
                       </div>
                     )}
 

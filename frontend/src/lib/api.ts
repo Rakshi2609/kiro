@@ -465,3 +465,107 @@ export async function confirmPurchaseBill(
   }
   return res.json();
 }
+
+export async function deleteDraftPurchaseBill(billId: string) {
+  const res = await fetch(`${BACKEND_URL}/api/v1/purchase-bills/${billId}`, {
+    method: "DELETE",
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: "Delete failed" }));
+    throw new Error(err.detail || "Delete failed");
+  }
+  return res.json();
+}
+
+export async function resolveOrderItems(
+  orderId: string,
+  resolutions: Array<{ index: number; sku_code: string; qty?: number }>
+) {
+  const res = await fetch(`${BACKEND_URL}/api/v1/orders/${orderId}/resolve-items`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ resolutions }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: "Resolution failed" }));
+    throw new Error(err.detail || "Resolution failed");
+  }
+  return res.json();
+}
+
+export async function recordCustomerPayment(
+  customerId: string,
+  payload: { amount: number; method?: string; reference?: string; note?: string }
+) {
+  const res = await fetch(`${BACKEND_URL}/api/v1/customers/${customerId}/payment`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: "Payment recording failed" }));
+    throw new Error(err.detail || "Payment recording failed");
+  }
+  return res.json();
+}
+
+export interface OwnerSettings {
+  owner_whatsapp_jid: string;
+  auto_notify_owner_alerts: boolean;
+}
+
+export async function fetchOwnerSettings(): Promise<OwnerSettings> {
+  const res = await fetch(`${BACKEND_URL}/api/v1/owner-settings`, { cache: "no-store" });
+  if (!res.ok) throw new Error("Failed to load owner settings");
+  return res.json();
+}
+
+export async function updateOwnerSettings(payload: Partial<OwnerSettings>): Promise<OwnerSettings> {
+  const res = await fetch(`${BACKEND_URL}/api/v1/owner-settings`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw new Error("Failed to save owner settings");
+  return res.json();
+}
+
+export async function sendDailySummaryWhatsApp(params?: {
+  date?: string;
+  tzOffsetMinutes?: number;
+  scope?: "day" | "all";
+}) {
+  const q = new URLSearchParams();
+  if (params?.date) q.set("date", params.date);
+  if (params?.tzOffsetMinutes !== undefined) q.set("tz_offset_minutes", String(params.tzOffsetMinutes));
+  if (params?.scope) q.set("scope", params.scope);
+  const qs = q.toString();
+  const res = await fetch(`${BACKEND_URL}/api/v1/daily-summary/send-whatsapp${qs ? `?${qs}` : ""}`, {
+    method: "POST",
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: "WhatsApp send failed" }));
+    throw new Error(err.detail || "WhatsApp send failed");
+  }
+  return res.json();
+}
+
+export async function sendInventoryAlertsWhatsApp(lookbackDays = 7) {
+  const res = await fetch(
+    `${BACKEND_URL}/api/v1/inventory/alerts/send-whatsapp?lookback_days=${lookbackDays}`,
+    { method: "POST" }
+  );
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: "WhatsApp alert send failed" }));
+    throw new Error(err.detail || "WhatsApp alert send failed");
+  }
+  return res.json();
+}
+
+export function getOrdersCsvUrl(status?: string) {
+  return `${BACKEND_URL}/api/v1/export/orders.csv${status ? `?status=${encodeURIComponent(status)}` : ""}`;
+}
+
+export function getPurchaseBillsCsvUrl() {
+  return `${BACKEND_URL}/api/v1/export/purchase-bills.csv`;
+}
