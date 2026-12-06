@@ -1,0 +1,29 @@
+[project]
+name = "kiro-orderdesk-backend"
+version = "0.1.0"
+description = "Infer-a-Thon Track 1: B2B WhatsApp Distributor Order Desk powered by SIE and Gemini"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.32.0",
+    "pydantic>=2.9.0",
+    "pydantic-settings>=2.6.0",
+    "sqlalchemy[asyncio]>=2.0.35",
+    "aiosqlite>=0.20.0",
+    "asyncpg>=0.30.0",
+    "pgvector>=0.3.6",
+    "httpx>=0.27.2",
+    "numpy>=2.1.0",
+    "sie-sdk>=0.1.0",
+    "google-genai>=1.0.0",
+    "pypdf>=5.0.0",
+    "pillow>=11.0.0",
+    "python-multipart>=0.0.17",
+    "python-dotenv>=1.0.1",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3.0",
+    "pytest-asyncio>=0.24.0",
+]

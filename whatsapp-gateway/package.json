@@ -1,0 +1,31 @@
+{
+  "name": "kiro-orderdesk-whatsapp-gateway",
+  "version": "0.1.0",
+  "description": "NestJS + Baileys open-source WhatsApp Web gateway with DB-backed session persistence, QR & Pairing Code support",
+  "private": true,
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/main.js",
+    "start:dev": "ts-node-dev --respawn --transpile-only src/main.ts",
+    "test": "node -e \"console.log('NestJS WhatsApp Gateway build check passed')\""
+  },
+  "dependencies": {
+    "@hapi/boom": "^10.0.1",
+    "@nestjs/common": "^10.4.4",
+    "@nestjs/core": "^10.4.4",
+    "@nestjs/platform-express": "^10.4.4",
+    "@whiskeysockets/baileys": "^6.7.9",
+    "axios": "^1.7.7",
+    "dotenv": "^16.4.5",
+    "pino": "^9.4.0",
+    "qrcode": "^1.5.4",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.7.5",
+    "@types/qrcode": "^1.5.5",
+    "ts-node-dev": "^2.0.0",
+    "typescript": "^5.6.3"
+  }
+}

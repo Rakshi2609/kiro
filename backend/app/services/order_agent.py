@@ -1,0 +1,470 @@
+import base64
+import io
+import os
+import time
+from typing import Any, Optional
+from pypdf import PdfReader
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import get_settings
+from app.db.models import (
+    AgentTrace,
+    ConversationThread,
+    Customer,
+    Message,
+    Order,
+    SkuCatalog,
+    utcnow,
+)
+from app.db.vectors import deterministic_local_embedding
+from app.services.context_gatekeeper import evaluate_context_gate
+from app.services.gemini_client import gemini_service
+from app.services.sie_client import sie_service
+from app.services.sku_matcher import match_sku_item
+
+
+async def _add_trace(
+    db: AsyncSession,
+    thread_id: str,
+    message_id: str,
+    step_name: str,
+    provider: str,
+    latency_ms: int,
+    payload: dict[str, Any],
+) -> None:
+    db.add(
+        AgentTrace(
+            thread_id=thread_id,
+            message_id=message_id,
+            step_name=step_name,
+            provider=provider,
+            latency_ms=latency_ms,
+            payload=payload,
+        )
+    )
+
+
+def _extract_pdf_text(pdf_bytes: bytes) -> str:
+    try:
+        reader = PdfReader(io.BytesIO(pdf_bytes))
+        return "\n".join(page.extract_text() or "" for page in reader.pages).strip()
+    except Exception:
+        return ""
+
+
+async def process_inbound_message(
+    db: AsyncSession,
+    *,
+    phone_jid: str,
+    sender_name: str,
+    input_format: str = "text",
+    text: str = "",
+    media_bytes: Optional[bytes] = None,
+    media_filename: Optional[str] = None,
+    media_mime: Optional[str] = None,
+    wa_message_id: Optional[str] = None,
+    transcript_hint: Optional[str] = None,
+) -> dict[str, Any]:
+    """
+    Full Track 1 Distributor OrderDesk pipeline:
+      1. Identify or create buyer record
+      2. Multimodal preprocess (SIE Whisper / PDF text / Gemini Vision)
+      3. Context Gatekeeper Agent (`CONTINUE_THREAD` vs `NEW_CHAT`)
+      4. Structured Extraction (SIE Extract + Gemini / local fallback)
+      5. SKU Matching (SIE Embeddings + Reranker + No-Guessing threshold)
+      6. Inventory & Credit Rules evaluation
+      7. Multilingual Draft Reply + SIE Guard check
+    """
+    settings = get_settings()
+
+    # 1. Lookup or auto-create customer
+    res = await db.execute(select(Customer).where(Customer.phone_jid == phone_jid))
+    customer = res.scalar_one_or_none()
+    if not customer:
+        customer = Customer(
+            phone_jid=phone_jid,
+            name=sender_name or phone_jid.split("@")[0],
+            business_name=f"{sender_name or 'New Buyer'} Store",
+            preferred_language="hinglish",
+            credit_limit=100000.0,
+            outstanding_balance=0.0,
+        )
+        db.add(customer)
+        await db.flush()
+
+    # Save media file locally if provided
+    media_path: Optional[str] = None
+    if media_bytes and media_filename:
+        safe_name = f"{int(time.time())}_{os.path.basename(media_filename)}"
+        full_path = os.path.join(settings.upload_dir, safe_name)
+        with open(full_path, "wb") as f:
+            f.write(media_bytes)
+        media_path = full_path
+
+    # 2. Multimodal Preprocessing
+    preprocessed_text = text.strip()
+    preprocess_provider = "direct_text"
+    preprocess_ms = 0
+
+    if input_format == "voice" and media_bytes:
+        transcript, t_prov, t_ms = sie_service.transcribe_audio(media_bytes, media_filename or "voice.ogg")
+        if transcript:
+            preprocessed_text = transcript
+            preprocess_provider = t_prov
+            preprocess_ms = t_ms
+        elif transcript_hint:
+            preprocessed_text = transcript_hint
+            preprocess_provider = "demo_audio_hint_fallback"
+    elif input_format == "pdf" and media_bytes:
+        pdf_txt = _extract_pdf_text(media_bytes)
+        if pdf_txt:
+            preprocessed_text = f"{preprocessed_text}\n{pdf_txt}".strip()
+            preprocess_provider = "pypdf_text_extract"
+    elif input_format == "image" and not preprocessed_text and transcript_hint:
+        # Gemini multimodal handles image bytes directly in step 4; hint supports offline demo mode
+        preprocessed_text = transcript_hint
+        preprocess_provider = "image_ocr_fallback"
+
+    gate_input_text = preprocessed_text or f"[{input_format} attachment]"
+
+    # 3. Context Gatekeeper Agent
+    gate = await evaluate_context_gate(db, customer.id, gate_input_text)
+
+    if gate.decision == "CONTINUE_THREAD" and gate.thread is not None:
+        thread = gate.thread
+        thread.last_activity_at = utcnow()
+    else:
+        thread_title = (gate_input_text[:60] + "...") if len(gate_input_text) > 60 else gate_input_text
+        thread = ConversationThread(
+            customer_id=customer.id,
+            title=thread_title or f"{input_format.upper()} Order",
+            status="open",
+            summary=gate_input_text[:280],
+            topic_embedding=deterministic_local_embedding(gate_input_text, dim=256),
+        )
+        db.add(thread)
+        await db.flush()
+
+    inbound_msg = Message(
+        thread_id=thread.id,
+        wa_message_id=wa_message_id,
+        direction="inbound",
+        input_format=input_format,
+        detected_language=customer.preferred_language,
+        raw_text=text or f"[{input_format}]",
+        normalized_text=gate_input_text,
+        media_path=media_path,
+        gatekeeper_decision=gate.decision,
+        gatekeeper_confidence=gate.confidence,
+        gatekeeper_reason=gate.reason,
+    )
+    db.add(inbound_msg)
+    await db.flush()
+
+    await _add_trace(
+        db,
+        thread.id,
+        inbound_msg.id,
+        "multimodal_preprocess",
+        preprocess_provider,
+        preprocess_ms,
+        {"input_format": input_format, "normalized_text": gate_input_text},
+    )
+    await _add_trace(
+        db,
+        thread.id,
+        inbound_msg.id,
+        "context_gatekeeper",
+        gate.provider,
+        gate.latency_ms,
+        {
+            "decision": gate.decision,
+            "confidence": gate.confidence,
+            "vector_similarity": gate.vector_similarity,
+            "reason": gate.reason,
+            "context_injected": bool(gate.injected_context),
+        },
+    )
+
+    # 4. Structured Extraction (SIE GLiNER + Gemini Multimodal)
+    sie_entities, sie_ext_prov, sie_ext_ms = sie_service.extract_entities(
+        gate_input_text,
+        labels=["product", "quantity", "unit", "delivery_date", "brand"],
+    )
+    extracted, ext_prov, ext_ms = gemini_service.extract_order_multimodal(
+        text=preprocessed_text or text,
+        media_bytes=media_bytes if input_format in {"image", "voice", "pdf"} else None,
+        media_mime=media_mime,
+        thread_context=gate.injected_context,
+    )
+    if not extracted.get("items") and transcript_hint:
+        extracted, ext_prov, ext_ms = gemini_service.extract_order_multimodal(
+            text=transcript_hint,
+            thread_context=gate.injected_context,
+        )
+
+    final_text = extracted.get("transcript_or_ocr") or gate_input_text
+    detected_lang = extracted.get("detected_language") or customer.preferred_language
+    inbound_msg.normalized_text = final_text
+    inbound_msg.detected_language = detected_lang
+    customer.preferred_language = detected_lang
+
+    await _add_trace(
+        db,
+        thread.id,
+        inbound_msg.id,
+        "structured_extraction",
+        f"{sie_ext_prov} + {ext_prov}",
+        sie_ext_ms + ext_ms,
+        {
+            "sie_entities": sie_entities,
+            "extracted": extracted,
+        },
+    )
+
+    # 5. Match each extracted item to SKU catalog via SIE Embeddings + Reranker
+    raw_items = extracted.get("items") or []
+    matched_lines: list[dict[str, Any]] = []
+    clarifications: list[str] = []
+    stock_notes: list[str] = []
+    order_total = 0.0
+
+    for item in raw_items:
+        raw_name = str(item.get("raw_name", "")).strip()
+        qty = max(1, int(item.get("qty", 1) or 1))
+        unit = str(item.get("unit", "unit"))
+        if not raw_name:
+            continue
+
+        match = await match_sku_item(db, raw_name=raw_name, qty=qty, unit=unit)
+        if match["status"] != "matched":
+            clarifications.append(match["clarification_question"])
+            matched_lines.append(match)
+            continue
+
+        # Inventory rule check
+        avail = int(match["available_stock"])
+        filled_qty = qty
+        fill_status = "full"
+        if avail <= 0:
+            filled_qty = 0
+            fill_status = "out_of_stock"
+            stock_notes.append(f"{match['sku_code']} out of stock")
+        elif avail < qty:
+            filled_qty = avail
+            fill_status = "partial_fill"
+            stock_notes.append(f"{match['sku_code']}: requested {qty}, only {avail} in stock (partial fill)")
+
+        line_total = round(filled_qty * float(match["unit_price"]), 2)
+        order_total += line_total
+        matched_lines.append(
+            {
+                **match,
+                "requested_qty": qty,
+                "filled_qty": filled_qty,
+                "fill_status": fill_status,
+                "line_total": line_total,
+            }
+        )
+
+    await _add_trace(
+        db,
+        thread.id,
+        inbound_msg.id,
+        "sku_matching_rerank",
+        "sie:encode+score",
+        sum(int(m.get("latency_ms", 0)) for m in matched_lines),
+        {"lines": matched_lines},
+    )
+
+    # 6. Rules & Credit Check
+    available_credit = round(customer.credit_limit - customer.outstanding_balance, 2)
+    order_total = round(order_total, 2)
+    rule_reasons: list[str] = list(stock_notes)
+
+    if not raw_items or clarifications:
+        order_status = "needs_clarification"
+        if not raw_items:
+            clarifications.append("Order items clear nahi aaye — please item name aur quantity batayein?")
+        rule_explanation = "Clarification required before pricing/committing order."
+    elif order_total > available_credit:
+        order_status = "held_credit"
+        rule_reasons.append(
+            f"Order total Rs. {order_total:,.0f} exceeds available credit Rs. {available_credit:,.0f} "
+            f"(Limit Rs. {customer.credit_limit:,.0f} - Outstanding Rs. {customer.outstanding_balance:,.0f})"
+        )
+        rule_explanation = "; ".join(rule_reasons)
+    else:
+        order_status = "pending_approval"
+        rule_reasons.append(
+            f"Within credit limit (Rs. {available_credit:,.0f} available). "
+            + ("Partial stock applied." if stock_notes else "All items in stock.")
+        )
+        rule_explanation = "; ".join(rule_reasons)
+
+    # 7. Draft Reply in Buyer Language & Run SIE Guard
+    matched_summary = ", ".join(
+        f"{m.get('filled_qty', m.get('qty'))} {m.get('unit')} {m.get('sku_code', m.get('raw_name'))}"
+        for m in matched_lines
+        if m.get("status") == "matched"
+    ) or "Pending clarification"
+
+    draft_reply, reply_prov, reply_ms = gemini_service.draft_reply(
+        buyer_name=customer.name.split()[0],
+        language=detected_lang,
+        order_status=order_status,
+        items_summary=matched_summary,
+        rule_explanation=rule_explanation,
+        clarification_questions=clarifications,
+        total_amount=order_total,
+    )
+
+    guard_status, guard_reason, guard_prov, guard_ms = sie_service.guard_reply(
+        reply_text=draft_reply,
+        order_status=order_status,
+        total_amount=order_total,
+    )
+
+    await _add_trace(
+        db,
+        thread.id,
+        inbound_msg.id,
+        "rules_and_guard",
+        guard_prov,
+        reply_ms + guard_ms,
+        {
+            "order_status": order_status,
+            "order_total": order_total,
+            "available_credit": available_credit,
+            "rule_explanation": rule_explanation,
+            "guard_status": guard_status,
+            "guard_reason": guard_reason,
+            "reply_provider": reply_prov,
+        },
+    )
+
+    structured_payload = {
+        "customer": {
+            "id": customer.id,
+            "name": customer.name,
+            "business_name": customer.business_name,
+            "phone_jid": customer.phone_jid,
+        },
+        "input_format": input_format,
+        "detected_language": detected_lang,
+        "gatekeeper_decision": gate.decision,
+        "delivery_window": extracted.get("delivery_window"),
+        "items": matched_lines,
+        "total_amount": order_total,
+        "credit_check": {
+            "credit_limit": customer.credit_limit,
+            "outstanding_balance": customer.outstanding_balance,
+            "available_credit": available_credit,
+            "passed": order_total <= available_credit,
+        },
+        "clarifications": clarifications,
+    }
+
+    order = Order(
+        thread_id=thread.id,
+        customer_id=customer.id,
+        status=order_status,
+        total_amount=order_total,
+        structured_json=structured_payload,
+        rule_explanation=rule_explanation,
+        guard_status=guard_status,
+        guard_reason=guard_reason,
+        draft_reply=draft_reply,
+    )
+    db.add(order)
+
+    thread.status = (
+        "awaiting_clarification"
+        if order_status == "needs_clarification"
+        else ("held_credit" if order_status == "held_credit" else "awaiting_approval")
+    )
+    thread.summary = f"{matched_summary} | Status: {order_status} | Total: Rs. {order_total:,.0f}"
+    thread.topic_embedding = deterministic_local_embedding(f"{final_text} {matched_summary}", dim=256)
+    thread.last_activity_at = utcnow()
+
+    await db.commit()
+    await db.refresh(order)
+
+    return {
+        "thread_id": thread.id,
+        "message_id": inbound_msg.id,
+        "order_id": order.id,
+        "gatekeeper": {
+            "decision": gate.decision,
+            "confidence": gate.confidence,
+            "reason": gate.reason,
+            "provider": gate.provider,
+        },
+        "detected_language": detected_lang,
+        "order_status": order_status,
+        "total_amount": order_total,
+        "guard_status": guard_status,
+        "guard_reason": guard_reason,
+        "draft_reply": draft_reply,
+        "structured_json": structured_payload,
+    }
+
+
+async def approve_and_commit_order(
+    db: AsyncSession,
+    order_id: str,
+    approved_by: str = "Distributor Ops",
+    override_reply: Optional[str] = None,
+) -> tuple[Order, str]:
+    order = await db.get(Order, order_id)
+    if not order:
+        raise ValueError("Order not found")
+
+    reply_to_send = (override_reply or order.draft_reply).strip()
+    guard_status, guard_reason, _, _ = sie_service.guard_reply(
+        reply_text=reply_to_send,
+        order_status="approved" if order.status == "pending_approval" else order.status,
+        total_amount=order.total_amount,
+    )
+    if guard_status == "BLOCKED":
+        raise ValueError(f"Blocked by SIE Guard: {guard_reason}")
+
+    # Deduct stock & update customer balance only when committing an approvable order
+    if order.status == "pending_approval":
+        for line in order.structured_json.get("items", []):
+            if line.get("status") == "matched" and line.get("sku_code"):
+                res = await db.execute(select(SkuCatalog).where(SkuCatalog.sku_code == line["sku_code"]))
+                sku = res.scalar_one_or_none()
+                if sku:
+                    sku.stock_qty = max(0, sku.stock_qty - int(line.get("filled_qty", line.get("qty", 0))))
+        customer = await db.get(Customer, order.customer_id)
+        if customer:
+            customer.outstanding_balance = round(customer.outstanding_balance + order.total_amount, 2)
+        order.status = "approved"
+    elif order.status == "needs_clarification":
+        order.status = "clarification_sent"
+
+    order.draft_reply = reply_to_send
+    order.approved_by = approved_by
+    order.approved_at = utcnow()
+
+    thread = await db.get(ConversationThread, order.thread_id)
+    if thread:
+        thread.status = "closed" if order.status == "approved" else "awaiting_clarification"
+        thread.last_activity_at = utcnow()
+
+    outbound_msg = Message(
+        thread_id=order.thread_id,
+        direction="outbound",
+        input_format="text",
+        detected_language=order.structured_json.get("detected_language", "hinglish"),
+        raw_text=reply_to_send,
+        normalized_text=reply_to_send,
+    )
+    db.add(outbound_msg)
+    await db.commit()
+    await db.refresh(order)
+
+    customer = await db.get(Customer, order.customer_id)
+    return order, customer.phone_jid if customer else ""
