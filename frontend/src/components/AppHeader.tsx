@@ -44,7 +44,7 @@ export function AppHeader({ health, onRefresh }: AppHeaderProps) {
   return (
     <>
       <header className="sticky top-0 z-40 border-b border-[#E2DFD7] bg-[#FFFFFF]">
-        <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-4 px-6 py-3 sm:px-8 lg:px-12">
+        <div className="flex w-full items-center justify-between gap-4 px-5 py-3 sm:px-8 lg:px-12">
           <div className="flex min-w-0 items-center gap-8 lg:gap-10">
             <Link href="/" className="tap-target flex items-center gap-2.5">
               <svg
