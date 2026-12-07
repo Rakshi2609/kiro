@@ -23,6 +23,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { AppHeader } from "@/components/AppHeader";
+import { PaginationBar } from "@/components/PaginationBar";
 import {
   approveOrder,
   CatalogItem,
@@ -131,6 +132,7 @@ export default function OrderDeskPage() {
 
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "action" | "held" | "approved">("all");
+  const [threadPage, setThreadPage] = useState(1);
 
   const [simBuyer, setSimBuyer] = useState("919820112233@s.whatsapp.net|Rajesh Sharma");
   const [customers, setCustomers] = useState<CustomerLedger[]>([]);
@@ -207,6 +209,15 @@ export default function OrderDeskPage() {
       return true;
     });
   }, [threads, statusFilter, searchQuery]);
+
+  useEffect(() => {
+    setThreadPage(1);
+  }, [statusFilter, searchQuery]);
+
+  const pagedThreads = useMemo(() => {
+    const start = (threadPage - 1) * 7;
+    return filteredThreads.slice(start, start + 7);
+  }, [filteredThreads, threadPage]);
 
   const selectThread = async (tid: string) => {
     selectedIdRef.current = tid;
@@ -535,7 +546,7 @@ export default function OrderDeskPage() {
           </div>
 
           <div className="flex-1 divide-y divide-[#E2DFD7] overflow-y-auto">
-            {filteredThreads.map((t) => {
+            {pagedThreads.map((t) => {
               const active = t.id === selectedId;
               const bizName = t.customer?.business_name || t.title;
               return (
@@ -609,6 +620,12 @@ export default function OrderDeskPage() {
               </div>
             )}
           </div>
+          <PaginationBar
+            page={threadPage}
+            totalItems={filteredThreads.length}
+            pageSize={7}
+            onPageChange={setThreadPage}
+          />
         </aside>
 
         {/* CENTER PANE: WhatsApp Conversation + Multimodal Simulator */}

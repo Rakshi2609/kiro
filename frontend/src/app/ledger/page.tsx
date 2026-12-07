@@ -18,6 +18,7 @@ import {
   X,
 } from "lucide-react";
 import { AppHeader } from "@/components/AppHeader";
+import { PaginationBar } from "@/components/PaginationBar";
 import {
   analyzePurchaseBill,
   CatalogItem,
@@ -51,6 +52,7 @@ export default function LedgerPage() {
   const [alerts, setAlerts] = useState<DemandStockAlert[]>([]);
   const [bills, setBills] = useState<PurchaseBill[]>([]);
   const [query, setQuery] = useState("");
+  const [catalogPage, setCatalogPage] = useState(1);
 
   // Purchase Bill Upload & Cost Estimator state
   const [supplierName, setSupplierName] = useState("");
@@ -271,329 +273,206 @@ export default function LedgerPage() {
     );
   }, [catalog, query]);
 
+  useEffect(() => {
+    setCatalogPage(1);
+  }, [query]);
+
+  const pagedCatalog = useMemo(() => {
+    const start = (catalogPage - 1) * 7;
+    return filteredCatalog.slice(start, start + 7);
+  }, [filteredCatalog, catalogPage]);
+
+  const totalAvailCredit = customers.reduce((s, c) => s + (c.available_credit || 0), 0);
+
   return (
-    <div className="min-h-dvh bg-[#f6f6f4] pb-24 text-zinc-900 md:pb-8">
+    <div className="min-h-dvh bg-[#F7F6F2] pb-24 text-[#161816] md:pb-10">
       <AppHeader health={health} onRefresh={loadData} />
 
-      <div className="mx-auto w-full max-w-[1680px] space-y-6 px-4 py-6 sm:px-6 lg:px-8">
-        <section className="space-y-3 text-left">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h1 className="inline-flex items-center gap-2 text-sm font-bold uppercase tracking-wider text-zinc-800">
-              <Users className="h-4 w-4 text-zinc-700" /> Buyer Credit Ledger ({customers.length})
+      <div className="mx-auto w-full max-w-[1440px] space-y-6 px-5 py-7 sm:px-8 lg:px-10">
+        {/* Page Header + Compact Summary Numbers */}
+        <div className="flex flex-col justify-between gap-4 border-b border-[#E2DFD7] pb-5 lg:flex-row lg:items-end">
+          <div className="text-left">
+            <div className="inline-flex items-center gap-2 font-mono text-xs font-semibold uppercase tracking-wider text-[#005588]">
+              <Users className="h-4 w-4" /> Credit, Restock &amp; Catalog
+            </div>
+            <h1 className="mt-1 font-display text-2xl font-semibold text-[#161816] sm:text-3xl">
+              Buyer Ledger &amp; Inventory Control
             </h1>
-            <span className="text-xs text-zinc-500">
-              Record buyer payments to unlock credit-held orders live
-            </span>
           </div>
 
-          {ledgerBanner && (
-            <div
-              className={`rounded-md border px-3.5 py-2.5 text-xs font-medium ${
-                ledgerBanner.type === "ok"
-                  ? "border-[#b7d9c6] bg-[#eef6f1] text-[#14532d]"
-                  : "border-red-300 bg-[#fef2f2] text-[#991b1b]"
-              }`}
-            >
-              {ledgerBanner.text}
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 sm:gap-6">
+            <div>
+              <div className="font-mono text-[10px] uppercase tracking-wider text-[#525651]">
+                Buyers
+              </div>
+              <div className="font-display text-xl font-semibold tabular-nums text-[#161816]">
+                {customers.length}
+              </div>
             </div>
-          )}
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {customers.map((c) => {
-              const usedPct = Math.min(
-                100,
-                Math.round((c.outstanding_balance / (c.credit_limit || 1)) * 100)
-              );
-              const lowCredit = c.available_credit < 30000;
-              return (
-                <div
-                  key={c.id}
-                  className="rounded-lg border border-zinc-200 bg-white p-4 space-y-3"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="text-sm font-bold text-zinc-900">{c.business_name}</div>
-                      <div className="text-xs text-zinc-500">
-                        {c.name} · {c.city}
-                      </div>
-                    </div>
-                    <span className="rounded border border-zinc-200 bg-zinc-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-zinc-700">
-                      {c.preferred_language}
-                    </span>
-                  </div>
-
-                  <div className="space-y-1 text-xs">
-                    <div className="flex justify-between text-zinc-600">
-                      <span>Available Credit</span>
-                      <span
-                        className={`font-bold ${
-                          lowCredit ? "text-[#991b1b]" : "text-[#1f6f4a]"
-                        }`}
-                      >
-                        ₹{c.available_credit.toLocaleString("en-IN")}
-                      </span>
-                    </div>
-                    <div className="h-2 w-full overflow-hidden rounded-full bg-zinc-200">
-                      <div
-                        className={`h-full ${lowCredit ? "bg-[#991b1b]" : "bg-zinc-800"}`}
-                        style={{ width: `${usedPct}%` }}
-                      />
-                    </div>
-                    <div className="flex justify-between text-[11px] text-zinc-500">
-                      <span>Used: ₹{c.outstanding_balance.toLocaleString("en-IN")}</span>
-                      <span>Limit: ₹{c.credit_limit.toLocaleString("en-IN")}</span>
-                    </div>
-                  </div>
-
-                  {payingCustomerId === c.id ? (
-                    <form onSubmit={(e) => handleRecordPayment(e, c.id)} className="space-y-2 border-t border-zinc-200 pt-2.5 text-xs">
-                      <div className="grid grid-cols-2 gap-1.5">
-                        <input
-                          type="number"
-                          min="1"
-                          step="1"
-                          required
-                          value={payAmount}
-                          onChange={(e) => setPayAmount(e.target.value)}
-                          placeholder="Amount ₹"
-                          className="rounded border border-zinc-300 px-2 py-1 text-xs"
-                        />
-                        <select
-                          value={payMethod}
-                          onChange={(e) => setPayMethod(e.target.value)}
-                          className="rounded border border-zinc-300 bg-white px-2 py-1 text-xs"
-                        >
-                          <option value="upi">UPI</option>
-                          <option value="neft">NEFT/RTGS</option>
-                          <option value="cash">Cash</option>
-                          <option value="cheque">Cheque</option>
-                        </select>
-                      </div>
-                      <input
-                        type="text"
-                        value={payRef}
-                        onChange={(e) => setPayRef(e.target.value)}
-                        placeholder="UTR / Ref (optional)"
-                        className="w-full rounded border border-zinc-300 px-2 py-1 text-xs"
-                      />
-                      <div className="flex gap-1.5">
-                        <button
-                          type="submit"
-                          disabled={busyPay}
-                          className="flex-1 rounded bg-[#1f6f4a] px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-[#195a3c] disabled:opacity-40"
-                        >
-                          {busyPay ? "Saving..." : "Save Payment"}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setPayingCustomerId(null)}
-                          className="rounded border border-zinc-300 px-2.5 py-1.5 text-[11px] text-zinc-700"
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    </form>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPayingCustomerId(c.id);
-                        setPayAmount(c.outstanding_balance > 0 ? String(Math.min(c.outstanding_balance, 30000)) : "5000");
-                      }}
-                      className="touch-target inline-flex w-full items-center justify-center gap-1.5 rounded border border-zinc-300 bg-zinc-50 px-2.5 py-1.5 text-[11px] font-semibold text-zinc-800 hover:bg-zinc-100"
-                    >
-                      <Wallet className="h-3.5 w-3.5" /> Record Payment
-                    </button>
-                  )}
-                </div>
-              );
-            })}
+            <div>
+              <div className="font-mono text-[10px] uppercase tracking-wider text-[#525651]">
+                Avail. Credit
+              </div>
+              <div className="font-display text-xl font-semibold tabular-nums text-[#1B4D3E]">
+                ₹{totalAvailCredit.toLocaleString("en-IN", { maximumFractionDigits: 0 })}
+              </div>
+            </div>
+            <div>
+              <div className="font-mono text-[10px] uppercase tracking-wider text-[#525651]">
+                Stock Alerts
+              </div>
+              <div className="font-display text-xl font-semibold tabular-nums text-[#9A5B13]">
+                {alerts.length}
+              </div>
+            </div>
+            <div>
+              <div className="font-mono text-[10px] uppercase tracking-wider text-[#525651]">
+                Catalog SKUs
+              </div>
+              <div className="font-display text-xl font-semibold tabular-nums text-[#005588]">
+                {catalog.length}
+              </div>
+            </div>
           </div>
-        </section>
+        </div>
 
-        {/* Owner Demand & Low-Stock Alerts (never shown to buyers) */}
-        {alerts.length > 0 && (
-          <section className="rounded-lg border border-amber-300 bg-[#fef9ee] p-4 space-y-3 text-left">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#92400e]">
-                <AlertTriangle className="h-4 w-4" /> Owner Stock & Demand Alerts (Internal Only — Hidden From Buyers)
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[11px] font-semibold text-[#92400e]">
-                  Est. Total Reorder Budget: ₹
-                  {alerts
-                    .reduce((sum, a) => sum + a.estimated_reorder_cost, 0)
-                    .toLocaleString("en-IN", { maximumFractionDigits: 0 })}
-                </span>
-                <button
-                  type="button"
-                  disabled={sendingWaAlerts}
-                  onClick={handleSendAlertsWhatsApp}
-                  className="inline-flex items-center gap-1 rounded border border-amber-400 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#92400e] hover:bg-amber-50 disabled:opacity-40"
-                >
-                  <Send className="h-3 w-3" />
-                  {sendingWaAlerts ? "Sending..." : "WhatsApp Owner"}
-                </button>
-              </div>
-            </div>
-            <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2 lg:grid-cols-3">
-              {alerts.slice(0, 6).map((al) => (
-                <div
-                  key={al.sku_code}
-                  className="rounded border border-amber-200 bg-white p-3 text-xs space-y-1"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono font-bold text-zinc-900">{al.sku_code}</span>
-                    <span
-                      className={`rounded border px-1.5 py-0.5 text-[10px] font-bold uppercase ${
-                        al.severity === "critical"
-                          ? "border-red-300 bg-[#fef2f2] text-[#991b1b]"
-                          : "border-amber-300 bg-[#fef9ee] text-[#92400e]"
-                      }`}
-                    >
-                      {al.stock_qty} {al.unit} left
-                    </span>
-                  </div>
-                  <div className="text-zinc-700">{al.name}</div>
-                  <div className="text-[11px] font-medium text-zinc-600">
-                    {al.recent_buyers_count > 0
-                      ? `${al.recent_buyers_count} buyer(s) requested ${al.recent_units_requested} ${al.unit} in last ${al.lookback_days}d`
-                      : "Below safety threshold (15 units)"}
-                  </div>
-                  <div className="flex items-center justify-between pt-1 text-[11px] font-semibold text-[#1f6f4a]">
-                    <span>Suggest +{al.suggested_reorder_qty} {al.unit}</span>
-                    <span>Est. Cost ₹{al.estimated_reorder_cost.toLocaleString("en-IN")}</span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
+        {ledgerBanner && (
+          <div
+            className={`rounded-lg border px-4 py-3 text-left text-xs font-medium ${
+              ledgerBanner.type === "ok"
+                ? "border-[#B9D6C9] bg-[#ECF5F0] text-[#1B4D3E]"
+                : "border-red-300 bg-[#FEF2F2] text-[#991B1B]"
+            }`}
+          >
+            {ledgerBanner.text}
+          </div>
         )}
 
-        {/* Purchase Bill Upload & Cost Estimator */}
-        <section className="rounded-lg border border-zinc-200 bg-white p-5 space-y-4 text-left">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 pb-3">
-            <div>
-              <h2 className="inline-flex items-center gap-2 text-sm font-bold uppercase tracking-wider text-zinc-900">
-                <Receipt className="h-4 w-4 text-[#1f6f4a]" /> Upload Purchase Bill & Estimate Cost
-              </h2>
-              <p className="mt-0.5 text-xs text-zinc-600">
-                Upload a supplier invoice (PDF, chit/bill photo, or paste items) to auto-match SKUs,
-                estimate procurement cost & profit margin, and restock inventory in one click.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <a
-                href={getPurchaseBillsCsvUrl()}
-                download
-                className="tap-target inline-flex items-center gap-1.5 rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-800 hover:bg-zinc-100"
-              >
-                <Download className="h-3.5 w-3.5" /> Export Bills CSV
-              </a>
-              <button
-                type="button"
-                onClick={() => {
-                  setSupplierName("Metro Wholesale Distributors");
-                  setBillText(SAMPLE_BILL_TEXT);
-                  setBillFormat("text");
-                }}
-                className="tap-target inline-flex items-center gap-1.5 rounded-md border border-zinc-300 bg-zinc-50 px-3 py-1.5 text-xs font-semibold text-zinc-800 hover:bg-zinc-100"
-              >
-                <Sparkles className="h-3.5 w-3.5 text-[#1f6f4a]" /> Load Sample Bill
-              </button>
-            </div>
-          </div>
-
-          {billBanner && (
-            <div
-              className={`rounded-md border px-3.5 py-2.5 text-xs font-medium ${
-                billBanner.type === "ok"
-                  ? "border-[#b7d9c6] bg-[#eef6f1] text-[#14532d]"
-                  : "border-red-300 bg-[#fef2f2] text-[#991b1b]"
-              }`}
-            >
-              {billBanner.text}
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-            <form onSubmit={handleAnalyzeBill} className="space-y-3 lg:col-span-5">
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                <input
-                  type="text"
-                  value={supplierName}
-                  onChange={(e) => setSupplierName(e.target.value)}
-                  placeholder="Supplier name (optional)"
-                  className="touch-target rounded-md border border-zinc-300 bg-white px-3 py-2 text-xs text-zinc-900 placeholder-zinc-400 focus:border-zinc-600 focus:outline-none"
-                />
-                <div className="flex items-center gap-2">
-                  <label className="touch-target flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-md border border-zinc-300 bg-zinc-50 px-3 py-2 text-xs font-medium text-zinc-700 hover:bg-zinc-100">
-                    <FileUp className="h-3.5 w-3.5" />
-                    <span className="truncate">
-                      {billFile ? billFile.name : "Upload Bill PDF/Photo"}
-                    </span>
-                    <input
-                      ref={fileRef}
-                      type="file"
-                      accept=".pdf,image/*"
-                      className="hidden"
-                      onChange={(e) => setBillFile(e.target.files?.[0] || null)}
-                    />
-                  </label>
-                  {billFile && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setBillFile(null);
-                        if (fileRef.current) fileRef.current.value = "";
-                      }}
-                      className="touch-target rounded-md border border-zinc-300 bg-white p-2 text-zinc-600 hover:bg-zinc-100"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  )}
+        {/* Asymmetric 12-Col Workspace: Left 7 Cols (Bill Restock + SKU Catalog) | Right 5 Cols (Buyer Credit + Stock Alerts) */}
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
+          {/* LEFT 7 COLS: Purchase Bill Upload + SKU Catalog */}
+          <div className="space-y-6 lg:col-span-7">
+            {/* Purchase Bill Upload & Cost Estimator */}
+            <section className="space-y-4 rounded-xl border border-[#E2DFD7] bg-white p-5 text-left">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E2DFD7] pb-3.5">
+                <div>
+                  <h2 className="inline-flex items-center gap-2 font-display text-base font-semibold text-[#161816]">
+                    <Receipt className="h-4 w-4 text-[#005588]" /> Upload Purchase Bill &amp; Estimate Cost
+                  </h2>
+                  <p className="mt-0.5 text-xs text-[#525651]">
+                    Auto-match SKUs, estimate procurement margin, and restock inventory in one click.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <a
+                    href={getPurchaseBillsCsvUrl()}
+                    download
+                    className="tap-target inline-flex items-center gap-1.5 rounded-md border border-[#D4CFC4] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#161816] transition hover:border-[#005588] hover:bg-[#F7F6F2]"
+                  >
+                    <Download className="h-3.5 w-3.5" /> CSV
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSupplierName("Metro Wholesale Distributors");
+                      setBillText(SAMPLE_BILL_TEXT);
+                      setBillFormat("text");
+                    }}
+                    className="tap-target inline-flex items-center gap-1.5 rounded-md border border-[#D4CFC4] bg-[#F7F6F2] px-2.5 py-1.5 text-xs font-semibold text-[#161816] transition hover:border-[#005588] hover:bg-[#EDF5FA]"
+                  >
+                    <Sparkles className="h-3.5 w-3.5 text-[#005588]" /> Sample Bill
+                  </button>
                 </div>
               </div>
 
-              <textarea
-                rows={4}
-                value={billText}
-                onChange={(e) => setBillText(e.target.value)}
-                placeholder="Or paste purchased items, e.g.:&#10;10 packets Maggi 12 wala box&#10;10 packets Britannia Good Day @ 385"
-                className="w-full rounded-md border border-zinc-300 bg-zinc-50 p-3 font-mono text-xs text-zinc-900 placeholder-zinc-400 focus:border-zinc-600 focus:outline-none"
-              />
+              {billBanner && (
+                <div
+                  className={`rounded-md border px-3.5 py-2.5 text-xs font-medium ${
+                    billBanner.type === "ok"
+                      ? "border-[#B9D6C9] bg-[#ECF5F0] text-[#1B4D3E]"
+                      : "border-red-300 bg-[#FEF2F2] text-[#991B1B]"
+                  }`}
+                >
+                  {billBanner.text}
+                </div>
+              )}
 
-              <button
-                type="submit"
-                disabled={busyBill || (!billText.trim() && !billFile)}
-                className="touch-target inline-flex items-center gap-1.5 rounded-md bg-zinc-900 px-4 py-2 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-40"
-              >
-                <Receipt className="h-3.5 w-3.5" />
-                {busyBill ? "Analyzing Bill..." : "Analyze Bill & Estimate Cost"}
-              </button>
-            </form>
+              <form onSubmit={handleAnalyzeBill} className="space-y-3">
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <input
+                    type="text"
+                    value={supplierName}
+                    onChange={(e) => setSupplierName(e.target.value)}
+                    placeholder="Supplier name (optional)"
+                    className="touch-target rounded-md border border-[#D4CFC4] bg-white px-3 py-2 text-xs text-[#161816] placeholder-[#8E928E] focus:border-[#005588] focus:outline-none"
+                  />
+                  <div className="flex items-center gap-2">
+                    <label className="touch-target flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-md border border-[#D4CFC4] bg-[#F7F6F2] px-3 py-2 text-xs font-medium text-[#525651] transition hover:border-[#005588] hover:text-[#161816]">
+                      <FileUp className="h-3.5 w-3.5" />
+                      <span className="truncate">
+                        {billFile ? billFile.name : "Upload Bill PDF/Photo"}
+                      </span>
+                      <input
+                        ref={fileRef}
+                        type="file"
+                        accept=".pdf,image/*"
+                        className="hidden"
+                        onChange={(e) => setBillFile(e.target.files?.[0] || null)}
+                      />
+                    </label>
+                    {billFile && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setBillFile(null);
+                          if (fileRef.current) fileRef.current.value = "";
+                        }}
+                        className="touch-target rounded-md border border-[#D4CFC4] bg-white p-2 text-[#525651] hover:bg-[#F7F6F2]"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
 
-            {/* Draft Analysis & Cost Preview */}
-            <div className="space-y-3 lg:col-span-7">
+                <textarea
+                  rows={3}
+                  value={billText}
+                  onChange={(e) => setBillText(e.target.value)}
+                  placeholder="Or paste purchased items, e.g.:&#10;10 packets Maggi 12 wala box&#10;10 packets Britannia Good Day @ 385"
+                  className="w-full rounded-md border border-[#D4CFC4] bg-[#F7F6F2] p-3 font-mono text-xs text-[#161816] placeholder-[#8E928E] focus:border-[#005588] focus:bg-white focus:outline-none"
+                />
+
+                <button
+                  type="submit"
+                  disabled={busyBill || (!billText.trim() && !billFile)}
+                  className="touch-target inline-flex items-center gap-1.5 rounded-md bg-[#005588] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#00446E] disabled:opacity-40"
+                >
+                  <Receipt className="h-3.5 w-3.5" />
+                  {busyBill ? "Analyzing Bill..." : "Analyze Bill & Estimate Cost"}
+                </button>
+              </form>
+
+              {/* Draft Analysis or Recent Bills */}
               {draftBill ? (
-                <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-4 space-y-3">
+                <div className="space-y-3 rounded-lg border border-[#E2DFD7] bg-[#F7F6F2] p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <div className="text-xs font-bold text-zinc-900">
+                      <div className="font-display text-sm font-semibold text-[#161816]">
                         {draftBill.supplier_name} · {draftBill.bill_number}
                       </div>
-                      <div className="text-[11px] text-zinc-500">
+                      <div className="font-mono text-[11px] text-[#525651]">
                         Parser: {draftBill.provider} · Status: {draftBill.status.toUpperCase()}
                       </div>
                     </div>
-                    <div className="flex items-center gap-3 text-xs">
+                    <div className="flex items-center gap-4 font-mono text-xs tabular-nums">
                       <span>
                         Est. Cost:{" "}
-                        <strong className="text-zinc-900">
+                        <strong className="text-[#161816]">
                           ₹{draftBill.estimated_cost.toLocaleString("en-IN")}
                         </strong>
                       </span>
-                      <span className="text-[#1f6f4a]">
+                      <span className="text-[#1B4D3E]">
                         Margin:{" "}
                         <strong>
                           ₹{draftBill.estimated_margin.toLocaleString("en-IN")} ({draftBill.margin_pct}%)
@@ -602,9 +481,9 @@ export default function LedgerPage() {
                     </div>
                   </div>
 
-                  <div className="overflow-x-auto rounded border border-zinc-200 bg-white">
+                  <div className="overflow-x-auto rounded-md border border-[#E2DFD7] bg-white">
                     <table className="w-full text-left text-xs">
-                      <thead className="border-b border-zinc-200 bg-zinc-50 text-[10px] uppercase text-zinc-500">
+                      <thead className="border-b border-[#E2DFD7] bg-[#F7F6F2] font-mono text-[10px] uppercase text-[#525651]">
                         <tr>
                           <th className="px-3 py-2">SKU Matched</th>
                           <th className="px-3 py-2 text-right">Qty</th>
@@ -613,22 +492,22 @@ export default function LedgerPage() {
                           <th className="px-3 py-2 text-right">Line Cost</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-zinc-200">
+                      <tbody className="divide-y divide-[#E2DFD7]">
                         {draftBill.items.map((it, idx) => (
                           <tr key={idx}>
                             <td className="px-3 py-2">
                               {draftBill.status === "committed" ? (
                                 <>
-                                  <div className="font-mono font-bold text-zinc-900">
+                                  <div className="font-mono font-bold text-[#005588]">
                                     {it.sku_code || "UNMATCHED"}
                                   </div>
-                                  <div className="text-[11px] text-zinc-500">{it.name}</div>
+                                  <div className="text-[11px] text-[#525651]">{it.name}</div>
                                 </>
                               ) : (
                                 <select
                                   value={it.sku_code || ""}
                                   onChange={(e) => updateDraftItem(idx, { sku_code: e.target.value })}
-                                  className="w-full max-w-[230px] rounded border border-zinc-300 bg-white px-2 py-1 text-[11px] font-semibold text-zinc-900"
+                                  className="w-full max-w-[230px] rounded border border-[#D4CFC4] bg-white px-2 py-1 text-[11px] font-semibold text-[#161816]"
                                 >
                                   <option value="">-- Unmatched ({it.raw_name}) --</option>
                                   {catalog.map((c) => (
@@ -639,7 +518,7 @@ export default function LedgerPage() {
                                 </select>
                               )}
                             </td>
-                            <td className="px-3 py-2 text-right font-semibold">
+                            <td className="px-3 py-2 text-right font-mono font-semibold">
                               {draftBill.status === "committed" ? (
                                 `+${it.qty} ${it.unit}`
                               ) : (
@@ -648,14 +527,14 @@ export default function LedgerPage() {
                                   min="0"
                                   value={it.qty}
                                   onChange={(e) => updateDraftItem(idx, { qty: Number(e.target.value) })}
-                                  className="w-16 rounded border border-zinc-300 px-1.5 py-1 text-right text-xs"
+                                  className="w-16 rounded border border-[#D4CFC4] px-1.5 py-1 text-right font-mono text-xs"
                                 />
                               )}
                             </td>
-                            <td className="px-3 py-2 text-right text-zinc-600">
-                              {it.current_stock} → <strong className="text-[#1f6f4a]">{it.projected_stock}</strong>
+                            <td className="px-3 py-2 text-right font-mono tabular-nums text-[#525651]">
+                              {it.current_stock} → <strong className="text-[#1B4D3E]">{it.projected_stock}</strong>
                             </td>
-                            <td className="px-3 py-2 text-right">
+                            <td className="px-3 py-2 text-right font-mono tabular-nums">
                               {draftBill.status === "committed" ? (
                                 `₹${it.unit_cost.toLocaleString("en-IN")}`
                               ) : (
@@ -665,11 +544,11 @@ export default function LedgerPage() {
                                   step="0.5"
                                   value={it.unit_cost}
                                   onChange={(e) => updateDraftItem(idx, { unit_cost: Number(e.target.value) })}
-                                  className="w-20 rounded border border-zinc-300 px-1.5 py-1 text-right text-xs"
+                                  className="w-20 rounded border border-[#D4CFC4] px-1.5 py-1 text-right font-mono text-xs"
                                 />
                               )}
                             </td>
-                            <td className="px-3 py-2 text-right font-bold text-zinc-900">
+                            <td className="px-3 py-2 text-right font-mono font-bold tabular-nums text-[#161816]">
                               ₹{it.line_cost.toLocaleString("en-IN")}
                             </td>
                           </tr>
@@ -684,7 +563,7 @@ export default function LedgerPage() {
                         type="button"
                         disabled={busyBill}
                         onClick={handleDiscardDraft}
-                        className="touch-target inline-flex items-center gap-1 rounded-md border border-red-300 bg-[#fef2f2] px-3 py-2 text-xs font-semibold text-[#991b1b] hover:bg-red-100 disabled:opacity-40"
+                        className="touch-target inline-flex items-center gap-1 rounded-md border border-red-300 bg-[#FEF2F2] px-3 py-2 text-xs font-semibold text-[#991B1B] transition hover:bg-red-100 disabled:opacity-40"
                       >
                         <Trash2 className="h-3.5 w-3.5" /> Discard Draft
                       </button>
@@ -695,7 +574,7 @@ export default function LedgerPage() {
                       type="button"
                       disabled={busyBill || draftBill.status === "committed" || draftBill.items.length === 0}
                       onClick={handleConfirmBill}
-                      className="touch-target inline-flex items-center gap-1.5 rounded-md bg-[#1f6f4a] px-4 py-2 text-xs font-semibold text-white hover:bg-[#195a3c] disabled:opacity-40"
+                      className="touch-target inline-flex items-center gap-1.5 rounded-md bg-[#1B4D3E] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#143B2F] disabled:opacity-40"
                     >
                       <CheckCircle2 className="h-4 w-4" />
                       {draftBill.status === "committed"
@@ -705,35 +584,35 @@ export default function LedgerPage() {
                   </div>
                 </div>
               ) : (
-                <div className="rounded-lg border border-dashed border-zinc-300 bg-zinc-50 p-4 space-y-2">
-                  <div className="text-xs font-semibold text-zinc-700">
+                <div className="space-y-2.5 rounded-lg border border-dashed border-[#C8C3B8] bg-[#F7F6F2] p-4">
+                  <div className="font-mono text-xs font-semibold uppercase tracking-wider text-[#525651]">
                     Recent Purchase Bills ({bills.length})
                   </div>
                   {bills.length === 0 ? (
-                    <p className="text-xs text-zinc-500">
-                      Analyze a bill on the left (or click &ldquo;Load Sample Bill&rdquo;) to preview
-                      matched SKUs, estimated cost, and profit margin before committing stock.
+                    <p className="text-xs text-[#525651]">
+                      Analyze a bill above (or click &ldquo;Sample Bill&rdquo;) to preview matched
+                      SKUs, estimated cost, and profit margin before committing stock.
                     </p>
                   ) : (
                     <div className="space-y-1.5 text-xs">
                       {bills.slice(0, 4).map((b) => (
                         <div
                           key={b.id}
-                          className="flex items-center justify-between rounded border border-zinc-200 bg-white px-3 py-2"
+                          className="flex items-center justify-between rounded-md border border-[#E2DFD7] bg-white px-3 py-2"
                         >
                           <div>
-                            <span className="font-semibold text-zinc-900">{b.supplier_name}</span>{" "}
-                            <span className="font-mono text-[11px] text-zinc-500">({b.bill_number})</span>
+                            <span className="font-semibold text-[#161816]">{b.supplier_name}</span>{" "}
+                            <span className="font-mono text-[11px] text-[#525651]">({b.bill_number})</span>
                           </div>
                           <div className="flex items-center gap-2">
-                            <span className="font-bold text-zinc-900">
+                            <span className="font-mono font-bold tabular-nums text-[#161816]">
                               ₹{b.estimated_cost.toLocaleString("en-IN")}
                             </span>
                             <span
-                              className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase ${
+                              className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase ${
                                 b.status === "committed"
-                                  ? "border-[#b7d9c6] bg-[#eef6f1] text-[#14532d]"
-                                  : "border-amber-300 bg-[#fef9ee] text-[#92400e]"
+                                  ? "border-[#B9D6C9] bg-[#ECF5F0] text-[#1B4D3E]"
+                                  : "border-[#E6C999] bg-[#FAF3E6] text-[#9A5B13]"
                               }`}
                             >
                               {b.status}
@@ -745,143 +624,348 @@ export default function LedgerPage() {
                   )}
                 </div>
               )}
-            </div>
-          </div>
-        </section>
+            </section>
 
-        <section className="rounded-lg border border-zinc-200 bg-white overflow-hidden text-left">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 px-4 py-4 sm:px-5">
-            <div className="flex items-center gap-2">
-              <Boxes className="h-4 w-4 text-zinc-700" />
-              <h2 className="text-sm font-bold uppercase tracking-wider text-zinc-900">
-                SKU Catalog & Hinglish/Marathi Aliases ({filteredCatalog.length})
-              </h2>
-            </div>
-
-            <div className="relative w-full sm:w-72">
-              <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-zinc-400" />
-              <input
-                type="text"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search SKU code, product, or alias..."
-                className="touch-target w-full rounded-md border border-zinc-300 bg-zinc-50 py-2 pl-8 pr-3 text-xs text-zinc-900 placeholder-zinc-400 focus:border-zinc-600 focus:outline-none"
-              />
-            </div>
-          </div>
-
-          {/* Mobile Card List (< sm) */}
-          <div className="divide-y divide-zinc-200 sm:hidden">
-            {filteredCatalog.map((sku) => {
-              const lowStock = sku.stock_qty <= 10;
-              return (
-                <div key={sku.sku_code} className="p-4 space-y-2 text-xs">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="font-mono font-bold text-zinc-900">{sku.sku_code}</div>
-                      <div className="font-semibold text-zinc-900">{sku.name}</div>
-                      <div className="text-[11px] text-zinc-500">
-                        {sku.category} · {sku.pack_size}
-                      </div>
-                    </div>
-                    <span
-                      className={`shrink-0 rounded border px-2 py-0.5 text-[11px] font-semibold ${
-                        lowStock
-                          ? "border-amber-300 bg-[#fef9ee] text-[#92400e]"
-                          : "border-[#b7d9c6] bg-[#eef6f1] text-[#14532d]"
-                      }`}
-                    >
-                      {sku.stock_qty} {sku.unit}s
-                    </span>
-                  </div>
-                  <div className="font-semibold text-zinc-900">
-                    ₹{sku.unit_price.toLocaleString("en-IN")} / {sku.unit}
-                  </div>
-                  <div className="flex flex-wrap gap-1">
-                    {sku.aliases.map((a) => (
-                      <span
-                        key={a}
-                        className="rounded border border-zinc-200 bg-zinc-50 px-2 py-0.5 text-[11px] text-zinc-700"
-                      >
-                        {a}
-                      </span>
-                    ))}
-                  </div>
+            {/* SKU Catalog & Aliases */}
+            <section className="overflow-hidden rounded-xl border border-[#E2DFD7] bg-white text-left">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E2DFD7] px-5 py-4">
+                <div className="flex items-center gap-2">
+                  <Boxes className="h-4 w-4 text-[#005588]" />
+                  <h2 className="font-display text-base font-semibold text-[#161816]">
+                    SKU Catalog &amp; Aliases ({filteredCatalog.length})
+                  </h2>
                 </div>
-              );
-            })}
-          </div>
 
-          {/* Tablet/Desktop Table (>= sm) */}
-          <div className="hidden overflow-x-auto sm:block">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-zinc-200 bg-zinc-50 text-[11px] uppercase tracking-wider text-zinc-500">
-                <tr>
-                  <th className="px-4 py-3">SKU Code</th>
-                  <th className="px-4 py-3">Product & Pack</th>
-                  <th className="px-4 py-3">Messy Aliases Indexed by SIE</th>
-                  <th className="px-4 py-3">Sell / Cost Price</th>
-                  <th className="px-4 py-3">Live Stock</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-zinc-200">
-                {filteredCatalog.map((sku) => {
+                <div className="relative w-full sm:w-64">
+                  <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-[#525651]" />
+                  <input
+                    type="text"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder="Search SKU, product, or alias..."
+                    className="touch-target w-full rounded-md border border-[#D4CFC4] bg-[#F7F6F2] py-2 pl-8 pr-3 text-xs text-[#161816] placeholder-[#8E928E] focus:border-[#005588] focus:bg-white focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {/* Mobile Card List (< sm) */}
+              <div className="divide-y divide-[#E2DFD7] sm:hidden">
+                {pagedCatalog.map((sku) => {
                   const lowStock = sku.stock_qty <= 10;
                   return (
-                    <tr key={sku.sku_code} className="hover-surface">
-                      <td className="px-4 py-3 font-mono font-semibold text-zinc-900">
-                        {sku.sku_code}
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="font-semibold text-zinc-900">{sku.name}</div>
-                        <div className="text-[11px] text-zinc-500">
-                          {sku.category} · {sku.pack_size}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="flex flex-wrap gap-1">
-                          {sku.aliases.map((a) => (
-                            <span
-                              key={a}
-                              className="rounded border border-zinc-200 bg-zinc-50 px-2 py-0.5 text-[11px] text-zinc-700"
-                            >
-                              {a}
-                            </span>
-                          ))}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3 font-semibold text-zinc-900">
+                    <div key={sku.sku_code} className="space-y-2 p-4 text-xs">
+                      <div className="flex items-start justify-between gap-2">
                         <div>
-                          <span className="inline-flex items-center">
-                            <IndianRupee className="h-3 w-3 text-zinc-500" />
-                            {sku.unit_price.toLocaleString("en-IN")}
-                          </span>{" "}
-                          <span className="text-[11px] font-normal text-zinc-500">/ {sku.unit}</span>
-                        </div>
-                        {sku.cost_price !== undefined && (
-                          <div className="text-[11px] font-normal text-zinc-500">
-                            Est. Cost ₹{sku.cost_price.toLocaleString("en-IN")} · {sku.margin_pct ?? 16}% margin
+                          <div className="font-mono font-bold text-[#005588]">{sku.sku_code}</div>
+                          <div className="font-semibold text-[#161816]">{sku.name}</div>
+                          <div className="text-[11px] text-[#525651]">
+                            {sku.category} · {sku.pack_size}
                           </div>
-                        )}
-                      </td>
-                      <td className="px-4 py-3">
+                        </div>
                         <span
-                          className={`inline-flex rounded border px-2.5 py-0.5 text-[11px] font-semibold ${
+                          className={`shrink-0 rounded border px-2 py-0.5 font-mono text-[11px] font-semibold ${
                             lowStock
-                              ? "border-amber-300 bg-[#fef9ee] text-[#92400e]"
-                              : "border-[#b7d9c6] bg-[#eef6f1] text-[#14532d]"
+                              ? "border-[#E6C999] bg-[#FAF3E6] text-[#9A5B13]"
+                              : "border-[#B9D6C9] bg-[#ECF5F0] text-[#1B4D3E]"
                           }`}
                         >
                           {sku.stock_qty} {sku.unit}s
                         </span>
-                      </td>
-                    </tr>
+                      </div>
+                      <div className="font-mono font-semibold text-[#161816]">
+                        ₹{sku.unit_price.toLocaleString("en-IN")} / {sku.unit}
+                      </div>
+                      <div className="flex flex-wrap gap-1">
+                        {sku.aliases.map((a) => (
+                          <span
+                            key={a}
+                            className="rounded border border-[#E2DFD7] bg-[#F7F6F2] px-2 py-0.5 text-[11px] text-[#525651]"
+                          >
+                            {a}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
                   );
                 })}
-              </tbody>
-            </table>
+              </div>
+
+              {/* Tablet/Desktop Table (>= sm) */}
+              <div className="hidden overflow-x-auto sm:block">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-[#E2DFD7] bg-[#F7F6F2] font-mono text-[11px] uppercase tracking-wider text-[#525651]">
+                    <tr>
+                      <th className="px-4 py-3">SKU &amp; Product</th>
+                      <th className="px-4 py-3">SIE Aliases</th>
+                      <th className="px-4 py-3">Sell / Cost</th>
+                      <th className="px-4 py-3 text-right">Stock</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E2DFD7]">
+                    {pagedCatalog.map((sku) => {
+                      const lowStock = sku.stock_qty <= 10;
+                      return (
+                        <tr key={sku.sku_code} className="hover-surface">
+                          <td className="px-4 py-3">
+                            <div className="font-mono font-semibold text-[#005588]">
+                              {sku.sku_code}
+                            </div>
+                            <div className="font-semibold text-[#161816]">{sku.name}</div>
+                            <div className="text-[11px] text-[#525651]">
+                              {sku.category} · {sku.pack_size}
+                            </div>
+                          </td>
+                          <td className="px-4 py-3">
+                            <div className="flex flex-wrap gap-1">
+                              {sku.aliases.map((a) => (
+                                <span
+                                  key={a}
+                                  className="rounded border border-[#E2DFD7] bg-[#F7F6F2] px-2 py-0.5 text-[11px] text-[#525651]"
+                                >
+                                  {a}
+                                </span>
+                              ))}
+                            </div>
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3 font-mono font-semibold tabular-nums text-[#161816]">
+                            <div>
+                              <span className="inline-flex items-center">
+                                <IndianRupee className="h-3 w-3 text-[#525651]" />
+                                {sku.unit_price.toLocaleString("en-IN")}
+                              </span>{" "}
+                              <span className="font-sans text-[11px] font-normal text-[#525651]">
+                                / {sku.unit}
+                              </span>
+                            </div>
+                            {sku.cost_price !== undefined && (
+                              <div className="text-[11px] font-normal text-[#525651]">
+                                Cost ₹{sku.cost_price.toLocaleString("en-IN")} · {sku.margin_pct ?? 16}%
+                              </div>
+                            )}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3 text-right">
+                            <span
+                              className={`inline-flex rounded border px-2.5 py-0.5 font-mono text-[11px] font-semibold ${
+                                lowStock
+                                  ? "border-[#E6C999] bg-[#FAF3E6] text-[#9A5B13]"
+                                  : "border-[#B9D6C9] bg-[#ECF5F0] text-[#1B4D3E]"
+                              }`}
+                            >
+                              {sku.stock_qty} {sku.unit}s
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              <PaginationBar
+                page={catalogPage}
+                totalItems={filteredCatalog.length}
+                pageSize={7}
+                onPageChange={setCatalogPage}
+              />
+            </section>
           </div>
-        </section>
+
+          {/* RIGHT 5 COLS: Buyer Credit Ledger + Owner Stock & Demand Alerts */}
+          <aside className="space-y-6 lg:col-span-5">
+            {/* Buyer Credit Ledger */}
+            <section className="space-y-3 rounded-xl border border-[#E2DFD7] bg-white p-5 text-left">
+              <div className="flex items-center justify-between border-b border-[#E2DFD7] pb-3">
+                <h2 className="font-display text-base font-semibold text-[#161816]">
+                  Buyer Credit Ledger ({customers.length})
+                </h2>
+                <span className="text-[11px] text-[#525651]">
+                  Payments unlock held orders
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
+                {customers.map((c) => {
+                  const usedPct = Math.min(
+                    100,
+                    Math.round((c.outstanding_balance / (c.credit_limit || 1)) * 100)
+                  );
+                  const lowCredit = c.available_credit < 30000;
+                  return (
+                    <div
+                      key={c.id}
+                      className="flex flex-col justify-between space-y-3 rounded-lg border border-[#E2DFD7] bg-[#F7F6F2] p-3.5"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="font-display text-sm font-semibold text-[#161816]">
+                            {c.business_name}
+                          </div>
+                          <div className="text-[11px] text-[#525651]">
+                            {c.name} · {c.city}
+                          </div>
+                        </div>
+                        <span className="rounded border border-[#E2DFD7] bg-white px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-[#525651]">
+                          {c.preferred_language}
+                        </span>
+                      </div>
+
+                      <div className="space-y-1 text-xs">
+                        <div className="flex justify-between text-[#525651]">
+                          <span>Avail. Credit</span>
+                          <span
+                            className={`font-mono font-bold tabular-nums ${
+                              lowCredit ? "text-[#991B1B]" : "text-[#1B4D3E]"
+                            }`}
+                          >
+                            ₹{c.available_credit.toLocaleString("en-IN")}
+                          </span>
+                        </div>
+                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#E2DFD7]">
+                          <div
+                            className={`h-full transition-all duration-500 ${
+                              lowCredit ? "bg-[#991B1B]" : "bg-[#005588]"
+                            }`}
+                            style={{ width: `${usedPct}%` }}
+                          />
+                        </div>
+                        <div className="flex justify-between font-mono text-[10px] tabular-nums text-[#525651]">
+                          <span>Used ₹{c.outstanding_balance.toLocaleString("en-IN")}</span>
+                          <span>Lim ₹{c.credit_limit.toLocaleString("en-IN")}</span>
+                        </div>
+                      </div>
+
+                      {payingCustomerId === c.id ? (
+                        <form
+                          onSubmit={(e) => handleRecordPayment(e, c.id)}
+                          className="space-y-2 border-t border-[#E2DFD7] pt-2.5 text-xs"
+                        >
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <input
+                              type="number"
+                              min="1"
+                              step="1"
+                              required
+                              value={payAmount}
+                              onChange={(e) => setPayAmount(e.target.value)}
+                              placeholder="Amount ₹"
+                              className="rounded border border-[#D4CFC4] bg-white px-2 py-1 font-mono text-xs text-[#161816] focus:border-[#005588] focus:outline-none"
+                            />
+                            <select
+                              value={payMethod}
+                              onChange={(e) => setPayMethod(e.target.value)}
+                              className="rounded border border-[#D4CFC4] bg-white px-2 py-1 text-xs text-[#161816] focus:border-[#005588] focus:outline-none"
+                            >
+                              <option value="upi">UPI</option>
+                              <option value="neft">NEFT/RTGS</option>
+                              <option value="cash">Cash</option>
+                              <option value="cheque">Cheque</option>
+                            </select>
+                          </div>
+                          <input
+                            type="text"
+                            value={payRef}
+                            onChange={(e) => setPayRef(e.target.value)}
+                            placeholder="UTR / Ref (optional)"
+                            className="w-full rounded border border-[#D4CFC4] bg-white px-2 py-1 text-xs text-[#161816] focus:border-[#005588] focus:outline-none"
+                          />
+                          <div className="flex gap-1.5">
+                            <button
+                              type="submit"
+                              disabled={busyPay}
+                              className="flex-1 rounded bg-[#1B4D3E] px-2.5 py-1.5 text-[11px] font-semibold text-white transition hover:bg-[#143B2F] disabled:opacity-40"
+                            >
+                              {busyPay ? "Saving..." : "Save"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setPayingCustomerId(null)}
+                              className="rounded border border-[#D4CFC4] bg-white px-2.5 py-1.5 text-[11px] text-[#525651] hover:text-[#161816]"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        </form>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPayingCustomerId(c.id);
+                            setPayAmount(
+                              c.outstanding_balance > 0
+                                ? String(Math.min(c.outstanding_balance, 30000))
+                                : "5000"
+                            );
+                          }}
+                          className="touch-target inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-[#D4CFC4] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#161816] transition hover:border-[#005588] hover:bg-[#EDF5FA] hover:text-[#005588]"
+                        >
+                          <Wallet className="h-3.5 w-3.5" /> Record Payment
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+
+            {/* Owner Demand & Low-Stock Alerts (never shown to buyers) */}
+            {alerts.length > 0 && (
+              <section className="space-y-3 rounded-xl border border-[#E6C999] bg-[#FAF3E6] p-5 text-left">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 font-mono text-xs font-bold uppercase tracking-wider text-[#9A5B13]">
+                    <AlertTriangle className="h-4 w-4" /> Stock &amp; Demand Alerts (Internal)
+                  </div>
+                  <button
+                    type="button"
+                    disabled={sendingWaAlerts}
+                    onClick={handleSendAlertsWhatsApp}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-[#E6C999] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#9A5B13] transition hover:bg-[#F7F6F2] disabled:opacity-40"
+                  >
+                    <Send className="h-3 w-3" />
+                    {sendingWaAlerts ? "Sending..." : "WhatsApp Owner"}
+                  </button>
+                </div>
+
+                <div className="font-mono text-[11px] font-semibold text-[#9A5B13]">
+                  Est. Reorder Budget: ₹
+                  {alerts
+                    .reduce((sum, a) => sum + a.estimated_reorder_cost, 0)
+                    .toLocaleString("en-IN", { maximumFractionDigits: 0 })}
+                </div>
+
+                <div className="space-y-2">
+                  {alerts.slice(0, 6).map((al) => (
+                    <div
+                      key={al.sku_code}
+                      className="space-y-1 rounded-lg border border-[#E6C999] bg-white p-3 text-xs"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono font-bold text-[#005588]">{al.sku_code}</span>
+                        <span
+                          className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase ${
+                            al.severity === "critical"
+                              ? "border-red-300 bg-[#FEF2F2] text-[#991B1B]"
+                              : "border-[#E6C999] bg-[#FAF3E6] text-[#9A5B13]"
+                          }`}
+                        >
+                          {al.stock_qty} {al.unit} left
+                        </span>
+                      </div>
+                      <div className="font-medium text-[#161816]">{al.name}</div>
+                      <div className="text-[11px] text-[#525651]">
+                        {al.recent_buyers_count > 0
+                          ? `${al.recent_buyers_count} buyer(s) requested ${al.recent_units_requested} ${al.unit} in last ${al.lookback_days}d`
+                          : "Below safety threshold (15 units)"}
+                      </div>
+                      <div className="flex items-center justify-between pt-0.5 font-mono text-[11px] font-semibold text-[#1B4D3E]">
+                        <span>Suggest +{al.suggested_reorder_qty} {al.unit}</span>
+                        <span>Est. ₹{al.estimated_reorder_cost.toLocaleString("en-IN")}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+          </aside>
+        </div>
       </div>
     </div>
   );

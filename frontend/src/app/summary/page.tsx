@@ -24,6 +24,7 @@ import {
   Users,
 } from "lucide-react";
 import { AppHeader } from "@/components/AppHeader";
+import { PaginationBar } from "@/components/PaginationBar";
 import {
   DailySummary,
   fetchDailySummary,
@@ -96,6 +97,8 @@ export default function DailySummaryPage() {
   const [copiedDigest, setCopiedDigest] = useState(false);
   const [sendingDigest, setSendingDigest] = useState(false);
   const [digestStatus, setDigestStatus] = useState<string | null>(null);
+  const [feedPage, setFeedPage] = useState(1);
+  const [skuPage, setSkuPage] = useState(1);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -122,6 +125,16 @@ export default function DailySummaryPage() {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    setFeedPage(1);
+    setSkuPage(1);
+  }, [selectedDate, scope]);
+
+  const incomingFeed = summary?.incoming_feed || [];
+  const pagedFeed = incomingFeed.slice((feedPage - 1) * 7, feedPage * 7);
+  const topSkus = summary?.top_skus || [];
+  const pagedTopSkus = topSkus.slice((skuPage - 1) * 7, skuPage * 7);
 
   const copyDigest = async () => {
     if (!summary?.eod_digest) return;
@@ -539,7 +552,7 @@ export default function DailySummaryPage() {
                 <>
                   {/* Mobile cards (< md) */}
                   <div className="divide-y divide-[#E2DFD7] md:hidden">
-                    {summary.incoming_feed.map((item) => (
+                    {pagedFeed.map((item) => (
                       <div key={item.message_id} className="space-y-2 p-4 text-xs">
                         <div className="flex items-start justify-between gap-2">
                           <div>
@@ -601,7 +614,7 @@ export default function DailySummaryPage() {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#E2DFD7]">
-                        {summary.incoming_feed.map((item) => (
+                        {pagedFeed.map((item) => (
                           <tr key={item.message_id} className="hover-surface">
                             <td className="whitespace-nowrap px-4 py-3 font-mono text-[#525651]">
                               {new Date(item.created_at).toLocaleTimeString([], {
@@ -665,6 +678,12 @@ export default function DailySummaryPage() {
                       </tbody>
                     </table>
                   </div>
+                  <PaginationBar
+                    page={feedPage}
+                    totalItems={incomingFeed.length}
+                    pageSize={7}
+                    onPageChange={setFeedPage}
+                  />
                 </>
               )}
             </section>
@@ -814,7 +833,7 @@ export default function DailySummaryPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#E2DFD7]">
-                    {summary.top_skus.map((sku) => (
+                    {pagedTopSkus.map((sku) => (
                       <tr key={sku.sku_code} className="hover-surface">
                         <td className="px-4 py-2.5">
                           <div className="font-mono font-bold text-[#005588]">{sku.sku_code}</div>
@@ -838,6 +857,12 @@ export default function DailySummaryPage() {
                 </table>
               </div>
             )}
+            <PaginationBar
+              page={skuPage}
+              totalItems={topSkus.length}
+              pageSize={7}
+              onPageChange={setSkuPage}
+            />
           </section>
 
           <section className="flex h-full flex-col space-y-3 rounded-xl border border-[#E2DFD7] bg-white p-5 lg:col-span-6">
