@@ -23,14 +23,14 @@ class Settings(BaseSettings):
     sie_rerank_model: str = "Qwen/Qwen3-Reranker-0.6B"
     sie_extract_model: str = "fastino/gliner2-large-v1"
     sie_transcribe_model: str = "openai/whisper-large-v3-turbo"
-    sie_guard_model: str = "Qwen/Qwen3Guard-Gen-0.6B"
-    sie_chat_model: str = "Qwen/Qwen3-8B"
+    sie_guard_model: str = "Qwen/Qwen3Guard-Gen-4B"
+    sie_chat_model: str = "Qwen/Qwen3.5-4B"
 
     # Google Gemini (Context Gatekeeper + Multimodal Fallback)
     gemini_api_key: str = ""
     gemini_decision_model: str = "gemini-decision-1"
-    gemini_fast_model: str = "gemini-2.5-flash-lite"
-    gemini_multimodal_model: str = "gemini-2.5-flash"
+    gemini_fast_model: str = "gemini-3.5-flash-lite"
+    gemini_multimodal_model: str = "gemini-3.5-flash"
 
     # Optional Kiro / Custom Provider Adapter
     kiro_api_key: str = ""
@@ -38,6 +38,7 @@ class Settings(BaseSettings):
 
     # Fallback mode when API keys are not yet configured
     demo_fallback_mode: bool = True
+    auto_seed_demo_data: bool = False
 
     wa_gateway_url: str = "http://localhost:3001"
     wa_session_id: str = "default_distributor_session"

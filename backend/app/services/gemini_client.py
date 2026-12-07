@@ -39,7 +39,13 @@ class GeminiService:
 
     def _get_client(self) -> genai.Client:
         if self._client is None:
-            self._client = genai.Client(api_key=self.settings.gemini_api_key)
+            self._client = genai.Client(
+                api_key=self.settings.gemini_api_key,
+                http_options=types.HttpOptions(
+                    timeout=15000,
+                    retry_options=types.HttpRetryOptions(attempts=1),
+                ),
+            )
         return self._client
 
     def decide_context_gate(
@@ -79,6 +85,8 @@ class GeminiService:
                 resp = client.decisions.create(
                     model=model_name,
                     input=shared_input,
+                    api_version="v1alpha",
+                    timeout=12.0,
                     questions={
                         "thread_continuity": {
                             "type": "choice",
@@ -194,7 +202,11 @@ class GeminiService:
                     '  "intent": "place_order" | "modify_order" | "clarify_answer" | "inquiry",\n'
                     '  "delivery_window": "string or null",\n'
                     '  "items": [{"raw_name": "string", "qty": number, "unit": "string"}]\n'
-                    "}\n\n"
+                    "}\n"
+                    "Rule: Keep pack size, weight, volume, and container descriptors INSIDE raw_name "
+                    '(e.g., "100 Maggi 48 peti aur 50 Fortune 5L jar" -> '
+                    'items=[{"raw_name": "Maggi 48 peti", "qty": 100, "unit": "peti"}, '
+                    '{"raw_name": "Fortune 5L jar", "qty": 50, "unit": "jar"}]).\n\n'
                     f"THREAD_CONTEXT:\n{thread_context or 'None (New Chat)'}\n\n"
                     f"TEXT_INPUT:\n{text}"
                 )
@@ -232,6 +244,29 @@ class GeminiService:
                         pass
                 return parsed, f"google:{used_model}", int((time.perf_counter() - t0) * 1000)
             except Exception:
+                pass
+
+        # SIE Qwen LLM fallback when Gemini hits quota/429 or is unavailable
+        if text.strip():
+            try:
+                from app.services.sie_client import sie_service
+                sie_prompt = (
+                    "You are an Indian B2B FMCG distributor order parser. "
+                    "Parse this message and return strict JSON only:\n"
+                    '{"transcript_or_ocr": "exact text", "detected_language": "hinglish|hindi|marathi|en", '
+                    '"intent": "place_order|modify_order|clarify_answer|inquiry", '
+                    '"delivery_window": null, "items": [{"raw_name": "string", "qty": number, "unit": "string"}]}\n'
+                    "Keep pack size, weight, volume, and container descriptors INSIDE raw_name "
+                    '(e.g., "100 Maggi 48 peti aur 50 Fortune 5L jar" -> '
+                    'raw_name="Maggi 48 peti" & raw_name="Fortune 5L jar").\n\n'
+                    f"THREAD_CONTEXT: {thread_context or 'None'}\nTEXT: {text}"
+                )
+                sie_raw, sie_prov = sie_service.chat_text(sie_prompt, max_tokens=300, json_mode=True)
+                if sie_raw:
+                    parsed = _parse_json_response(sie_raw)
+                    if isinstance(parsed, dict) and parsed.get("items") is not None:
+                        return parsed, sie_prov, int((time.perf_counter() - t0) * 1000)
+            except Exception:
                 if not self.settings.demo_fallback_mode:
                     raise
 
@@ -261,11 +296,11 @@ class GeminiService:
                     f"Rule Check Explanation: {rule_explanation}\n"
                     f"Clarification Needed: {clarification_questions}\n\n"
                     "Rules:\n"
-                    "- If status is 'needs_clarification', ask ONLY the clarification questions clearly without guessing.\n"
-                    "- If status is 'held_credit', politely explain the credit limit hold with exact numbers.\n"
-                    "- If status is 'pending_approval', state items & total and say dispatch confirmation will follow shortly.\n"
+                    "- If status is 'needs_clarification', ask ONLY the clarification questions clearly (include the option prices if provided) without guessing.\n"
+                    "- If status is 'held_credit', politely explain the credit limit hold with exact rupee amounts.\n"
+                    "- If status is 'pending_approval', list each item with its unit price and line total, state the Grand Total (Rs.), and say distributor approval/dispatch confirmation will follow shortly.\n"
                     "- NEVER tell the buyer that any item is out of stock or disclose internal warehouse stock counts.\n"
-                    "- Keep it under 4 lines, natural for WhatsApp."
+                    "- Keep it under 6 lines, crisp and natural for WhatsApp."
                 )
                 resp = client.models.generate_content(
                     model=self.settings.gemini_fast_model,
@@ -277,8 +312,23 @@ class GeminiService:
                     raise ValueError("Empty reply from Gemini")
                 return reply_txt, f"google:{self.settings.gemini_fast_model}", int((time.perf_counter() - t0) * 1000)
             except Exception:
-                if not self.settings.demo_fallback_mode:
-                    raise
+                pass
+
+        # SIE Qwen fallback for multilingual price-quoted replies when Gemini hits 429
+        try:
+            from app.services.sie_client import sie_service
+            sie_prompt = (
+                f"Write a short, warm, accurate B2B WhatsApp reply to {buyer_name} in language='{language}'.\n"
+                f"Order Status: {order_status}\nItems: {items_summary}\nTotal: Rs. {total_amount:,.2f}\n"
+                f"Rule Note: {rule_explanation}\nClarifications: {clarification_questions}\n"
+                "Rules: Include unit prices & line totals if pending_approval, never disclose warehouse stock counts, max 5 lines."
+            )
+            sie_reply, sie_prov = sie_service.chat_text(sie_prompt, max_tokens=220, json_mode=False)
+            if sie_reply:
+                return sie_reply, sie_prov, int((time.perf_counter() - t0) * 1000)
+        except Exception:
+            if not self.settings.demo_fallback_mode:
+                raise
 
         # Deterministic multilingual templates
         if order_status == "needs_clarification":
@@ -394,7 +444,7 @@ class GeminiService:
                     '  "bill_number": "string or null",\n'
                     '  "bill_date": "YYYY-MM-DD or null",\n'
                     '  "raw_text": "clean summary of bill text",\n'
-                    '  "items": [{"raw_name": "string", "qty": number, "unit": "string", "unit_cost": number_or_null, "line_cost": number_or_null}]\n'
+                    '  "items": [{"raw_name": "string", "qty": number, "unit": "string", "unit_cost": number_or_null, "line_cost": number_or_null, "sell_price": number_or_null}]\n'
                     "}\n\n"
                     f"BILL_TEXT:\n{text}"
                 )
@@ -443,7 +493,7 @@ class GeminiService:
         bill_date = None
         items: list[dict[str, Any]] = []
 
-        unit_words = r"(?:box|boxes|peti|carton|cartons|packet|packets|pkt|pack|packs|pouch|pouches|bag|bags|kg|kilo|case|cases|dozen|jar|bundle)"
+        unit_words = r"(?:box|boxes|peti|carton|cartons|packet|packets|pkt|pack|packs|pouch|pouches|bag|bags|kg|kilo|g|gm|l|ltr|liter|liters|ml|bottle|bottles|case|cases|dozen|jar|bundle|pc|pcs|piece|pieces)"
         for raw_line in text.splitlines():
             ln = raw_line.strip()
             if not ln:
@@ -565,22 +615,40 @@ class GeminiService:
             ln = re.sub(r"^(?:item\s*\d+\s*[:.-]|\d+[).])\s*", "", ln, flags=re.IGNORECASE)
             cleaned_lines.append(ln)
 
+        word_nums = {
+            "one": "1", "ek": "1", "two": "2", "do": "2", "three": "3", "teen": "3",
+            "four": "4", "char": "4", "five": "5", "paanch": "5", "panch": "5",
+            "six": "6", "chhe": "6", "seven": "7", "saat": "7", "eight": "8", "aath": "8",
+            "nine": "9", "nau": "9", "ten": "10", "das": "10", "twelve": "12",
+            "dozen": "12", "fifteen": "15", "twenty": "20", "bees": "20",
+        }
+        num_pattern = re.compile(r"\b(" + "|".join(word_nums.keys()) + r")\b", flags=re.IGNORECASE)
+
         normalized_for_split = "\n".join(cleaned_lines) if cleaned_lines else text
         # Split clauses on commas, newlines, 'aur', 'ani', 'and'
         clauses = re.split(r"[,;\n]+|\b(?:aur|ani|and)\b", normalized_for_split, flags=re.IGNORECASE)
         items: list[dict[str, Any]] = []
-        unit_words = r"(?:box|boxes|peti|carton|cartons|packet|packets|pkt|pack|packs|pouch|pouches|bag|bags|kg|kilo|case|cases|dozen|jar|bundle)"
+        unit_words = r"(?:box|boxes|peti|carton|cartons|packet|packets|pkt|pack|packs|pouch|pouches|bag|bags|kg|kilo|g|gm|l|ltr|liter|liters|ml|bottle|bottles|case|cases|dozen|jar|bundle|pc|pcs|piece|pieces)"
         for clause in clauses:
-            c = clause.strip()
+            c = clause.strip().rstrip(".")
             if not c:
                 continue
+            # Convert spoken number words ("two Maggi packets") to digits ("2 Maggi packets")
+            c = num_pattern.sub(lambda match: word_nums[match.group(1).lower()], c)
             # Strip optional trailing delivery phrases like "kal subah"
             c = re.sub(r"\b(?:kal subah|subah bhej dena|bhej dena|bhej do|pathva|rakh dena|chahiye|please|dena)\b.*$", "", c, flags=re.IGNORECASE).strip()
             m = re.search(rf"\b(\d+)\s*({unit_words})?\s+([A-Za-z].+)$", c, flags=re.IGNORECASE)
             if m:
                 qty = int(m.group(1))
-                unit = (m.group(2) or "unit").lower()
+                unit = (m.group(2) or "").lower()
                 raw_name = m.group(3).strip(" -:")
+                if not unit:
+                    trail_u = re.search(rf"\s+({unit_words})$", raw_name, flags=re.IGNORECASE)
+                    if trail_u:
+                        unit = trail_u.group(1).lower()
+                        raw_name = raw_name[: trail_u.start()].strip(" -:")
+                    else:
+                        unit = "unit"
                 if raw_name and not raw_name.isdigit():
                     items.append({"raw_name": raw_name, "qty": qty, "unit": unit})
 

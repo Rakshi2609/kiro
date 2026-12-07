@@ -19,24 +19,43 @@ export async function useDbAuthState(
   saveCreds: () => Promise<void>;
   clearSession: () => Promise<void>;
 }> {
-  const base = `${backendUrl.replace(/\/$/, '')}/api/v1/wa-auth/${encodeURIComponent(sessionId)}`;
+  const baseRoot = backendUrl.replace(/\/$/, '');
+  const base = `${baseRoot}/api/v1/wa-auth/${encodeURIComponent(sessionId)}`;
   const memoryCache = new Map<string, any>();
+
+  // Wait for backend DB API to be ready before loading creds so a cold start never overwrites DB creds
+  for (let attempt = 0; attempt < 30; attempt += 1) {
+    try {
+      await axios.get(`${baseRoot}/api/v1/health`, { timeout: 2000 });
+      break;
+    } catch {
+      await new Promise((r) => setTimeout(r, 500));
+    }
+  }
 
   const readData = async (key: string): Promise<any | null> => {
     if (memoryCache.has(key)) {
       return memoryCache.get(key);
     }
-    try {
-      const res = await axios.get(`${base}/${encodeURIComponent(key)}`, { timeout: 5000 });
-      if (!res.data?.found || !res.data?.auth_value) {
-        return null;
+    let lastErr: any = null;
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      try {
+        const res = await axios.get(`${base}/${encodeURIComponent(key)}`, { timeout: 5000 });
+        if (!res.data?.found || !res.data?.auth_value) {
+          return null;
+        }
+        const parsed = JSON.parse(res.data.auth_value, BufferJSON.reviver);
+        memoryCache.set(key, parsed);
+        return parsed;
+      } catch (err: any) {
+        lastErr = err;
+        await new Promise((r) => setTimeout(r, 300));
       }
-      const parsed = JSON.parse(res.data.auth_value, BufferJSON.reviver);
-      memoryCache.set(key, parsed);
-      return parsed;
-    } catch {
-      return null;
     }
+    if (key === 'creds' && lastErr) {
+      throw lastErr;
+    }
+    return null;
   };
 
   const writeData = async (key: string, data: any): Promise<void> => {

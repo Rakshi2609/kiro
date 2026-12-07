@@ -3,6 +3,7 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from PIL import Image
 
+from app.core.config import get_settings
 from app.db.database import AsyncSessionLocal
 from app.db.models import Customer
 from app.db.seed import seed_database
@@ -10,6 +11,18 @@ from app.main import app
 from app.services.image_utils import normalize_image_for_vision
 from app.services.order_agent import approve_and_commit_order, process_inbound_message
 from app.services.sie_client import sie_service
+
+
+@pytest.fixture(autouse=True)
+def _disable_live_wa_gateway():
+    """Ensures pytest runs never send messages through a live local WhatsApp gateway."""
+    settings = get_settings()
+    prev = settings.wa_gateway_url
+    settings.wa_gateway_url = ""
+    try:
+        yield
+    finally:
+        settings.wa_gateway_url = prev
 
 
 @pytest.mark.asyncio
@@ -24,8 +37,8 @@ async def test_full_distributor_pipeline_and_rubric():
         # 1. Messy Hinglish SKU match
         res1 = await process_inbound_message(
             db,
-            phone_jid="919820112233@s.whatsapp.net",
-            sender_name="Rajesh Sharma",
+            phone_jid="910000000001@s.whatsapp.net",
+            sender_name="Tanush",
             input_format="text",
             text="Bhaiya 5 peti Maggi 12 wala box aur 3 packet Tata Salt bhej dena",
         )
@@ -38,8 +51,8 @@ async def test_full_distributor_pipeline_and_rubric():
         # 2. Ambiguous request must ask instead of guessing
         res2 = await process_inbound_message(
             db,
-            phone_jid="919820112233@s.whatsapp.net",
-            sender_name="Rajesh Sharma",
+            phone_jid="910000000001@s.whatsapp.net",
+            sender_name="Tanush",
             input_format="text",
             text="Naya order: 20 atta aur 5 cold drink bhej do",
         )
@@ -50,18 +63,18 @@ async def test_full_distributor_pipeline_and_rubric():
         # 3. Context Gatekeeper must inject context on follow-up
         res3 = await process_inbound_message(
             db,
-            phone_jid="919820112233@s.whatsapp.net",
-            sender_name="Rajesh Sharma",
+            phone_jid="910000000001@s.whatsapp.net",
+            sender_name="Tanush",
             input_format="text",
             text="Ok make it 2 boxes only",
         )
         assert res3["gatekeeper"]["decision"] == "CONTINUE_THREAD"
 
-        # 4. Credit hold rule for Vikram Gupta (only 25k remaining)
+        # 4. Credit hold rule for Ayushi S (only 25k remaining)
         res4 = await process_inbound_message(
             db,
-            phone_jid="919811998877@s.whatsapp.net",
-            sender_name="Vikram Gupta",
+            phone_jid="910000000005@s.whatsapp.net",
+            sender_name="Ayushi S",
             input_format="text",
             text="100 Maggi 48 peti aur 50 Fortune 5L jar bhej do",
         )
@@ -79,7 +92,7 @@ async def test_full_distributor_pipeline_and_rubric():
         # 6. Human approval commits order
         approved_order, jid = await approve_and_commit_order(db, res1["order_id"], approved_by="Tester")
         assert approved_order.status == "approved"
-        assert jid == "919820112233@s.whatsapp.net"
+        assert jid == "910000000001@s.whatsapp.net"
 
 
 @pytest.mark.asyncio
@@ -92,7 +105,7 @@ async def test_api_health_and_wa_auth_db_persistence():
 
         put_res = await client.put(
             "/api/v1/wa-auth/test_sess/creds",
-            json={"auth_value": '{"me":{"id":"919999999999@s.whatsapp.net"}}'},
+            json={"auth_value": '{"me":{"id":"910000000099@s.whatsapp.net"}}'},
         )
         assert put_res.status_code == 200
 
@@ -111,16 +124,16 @@ async def test_daily_summary_and_bugfix_guards():
         # Non-Maggi follow-up should keep Parle-G instead of hardcoding Maggi
         res_pg = await process_inbound_message(
             db,
-            phone_jid="919765443322@s.whatsapp.net",
-            sender_name="Suresh Patil",
+            phone_jid="910000000002@s.whatsapp.net",
+            sender_name="Nirvik",
             input_format="text",
             text="Naya order: 5 Parle-G family pack bhej do",
         )
         assert res_pg["order_status"] == "pending_approval"
         res_mod = await process_inbound_message(
             db,
-            phone_jid="919765443322@s.whatsapp.net",
-            sender_name="Suresh Patil",
+            phone_jid="910000000002@s.whatsapp.net",
+            sender_name="Nirvik",
             input_format="text",
             text="Ok make it 2 packs only",
         )
@@ -143,8 +156,8 @@ async def test_daily_summary_and_bugfix_guards():
         bad_b64 = await client.post(
             "/api/v1/ingest/whatsapp",
             json={
-                "phone_jid": "919820112233@s.whatsapp.net",
-                "sender_name": "Rajesh Sharma",
+                "phone_jid": "910000000001@s.whatsapp.net",
+                "sender_name": "Tanush",
                 "input_format": "image",
                 "media_base64": "not-valid-base64!!!",
             },
@@ -185,8 +198,8 @@ async def test_purchase_bill_restock_and_demand_alerts():
         sim_res = await client.post(
             "/api/v1/simulate",
             data={
-                "phone_jid": "919820112233@s.whatsapp.net",
-                "sender_name": "Rajesh Sharma",
+                "phone_jid": "910000000001@s.whatsapp.net",
+                "sender_name": "Tanush",
                 "input_format": "text",
                 "text": "10 bag Daawat Basmati 5kg bhej dena",
             },
@@ -265,8 +278,8 @@ async def test_payment_release_candidate_resolution_exports_and_vision_utils():
         unclear_res = await client.post(
             "/api/v1/simulate",
             data={
-                "phone_jid": "919820112233@s.whatsapp.net",
-                "sender_name": "Rajesh Sharma",
+                "phone_jid": "910000000001@s.whatsapp.net",
+                "sender_name": "Tanush",
                 "input_format": "text",
                 "text": "Naya order: 4 atta aur 2 cold drink bhej do",
             },
@@ -299,8 +312,8 @@ async def test_payment_release_candidate_resolution_exports_and_vision_utils():
         held_res = await client.post(
             "/api/v1/simulate",
             data={
-                "phone_jid": "919811998877@s.whatsapp.net",
-                "sender_name": "Vikram Gupta",
+                "phone_jid": "910000000005@s.whatsapp.net",
+                "sender_name": "Ayushi S",
                 "input_format": "text",
                 "text": "50 Maggi 48 peti bhej do",
             },
@@ -346,10 +359,10 @@ async def test_payment_release_candidate_resolution_exports_and_vision_utils():
 
         owner_put = await client.put(
             "/api/v1/owner-settings",
-            json={"owner_whatsapp_jid": "919820112233", "auto_notify_owner_alerts": True},
+            json={"owner_whatsapp_jid": "910000000001", "auto_notify_owner_alerts": True},
         )
         assert owner_put.status_code == 200
-        assert owner_put.json()["owner_whatsapp_jid"] == "919820112233@s.whatsapp.net"
+        assert owner_put.json()["owner_whatsapp_jid"] == "910000000001@s.whatsapp.net"
         assert owner_put.json()["auto_notify_owner_alerts"] is True
 
         # Reset owner config cleanly
@@ -357,3 +370,38 @@ async def test_payment_release_candidate_resolution_exports_and_vision_utils():
             "/api/v1/owner-settings",
             json={"owner_whatsapp_jid": "", "auto_notify_owner_alerts": False},
         )
+
+        # 6. Approve -> Dispatch -> Delivered fulfillment lifecycle + summary revenue check
+        app_res = await client.post(
+            f"/api/v1/orders/{unclear_body['order_id']}/approve",
+            json={"approved_by": "Ops Lead"},
+        )
+        assert app_res.status_code == 200
+        app_body = app_res.json()
+        assert app_body["status"] == "approved"
+        assert "Order Confirmed!" in app_body["reply_sent"]
+
+        disp_res = await client.post(
+            f"/api/v1/orders/{unclear_body['order_id']}/dispatch",
+            json={"stage": "dispatched", "dispatch_note": "Tempo MH-12 · ETA 5 PM"},
+        )
+        assert disp_res.status_code == 200
+        disp_body = disp_res.json()
+        assert disp_body["status"] == "dispatched"
+        assert "Order Dispatched!" in disp_body["reply_sent"]
+        assert "Tempo MH-12" in disp_body["reply_sent"]
+
+        deliv_res = await client.post(
+            f"/api/v1/orders/{unclear_body['order_id']}/dispatch",
+            json={"stage": "delivered"},
+        )
+        assert deliv_res.status_code == 200
+        assert deliv_res.json()["status"] == "delivered"
+        assert "Order Delivered!" in deliv_res.json()["reply_sent"]
+
+        rej_committed = await client.post(f"/api/v1/orders/{unclear_body['order_id']}/reject")
+        assert rej_committed.status_code == 400
+
+        summary_res = await client.get("/api/v1/daily-summary?scope=all")
+        assert summary_res.status_code == 200
+        assert summary_res.json()["metrics"]["approved_value"] >= (4 * 235.0) + (2 * 430.0)

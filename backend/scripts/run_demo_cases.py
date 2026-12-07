@@ -19,8 +19,8 @@ async def main() -> None:
             (
                 "Case 1: Hinglish Text (Messy SKU Match)",
                 dict(
-                    phone_jid="919820112233@s.whatsapp.net",
-                    sender_name="Rajesh Sharma",
+                    phone_jid="910000000001@s.whatsapp.net",
+                    sender_name="Tanush",
                     input_format="text",
                     text="Bhaiya 5 peti Maggi 12 wala box aur 3 packet Tata Salt bhej dena kal subah",
                 ),
@@ -28,8 +28,8 @@ async def main() -> None:
             (
                 "Case 2: Marathi Voice Note",
                 dict(
-                    phone_jid="919765443322@s.whatsapp.net",
-                    sender_name="Suresh Patil",
+                    phone_jid="910000000002@s.whatsapp.net",
+                    sender_name="Nirvik",
                     input_format="voice",
                     text="",
                     media_bytes=(FIXTURES_DIR / "case2_marathi_voice.wav").read_bytes(),
@@ -41,8 +41,8 @@ async def main() -> None:
             (
                 "Case 3: Handwritten Chit Photo",
                 dict(
-                    phone_jid="919898776655@s.whatsapp.net",
-                    sender_name="Kiran Mehta",
+                    phone_jid="910000000003@s.whatsapp.net",
+                    sender_name="Rishabh",
                     input_format="image",
                     text="",
                     media_bytes=(FIXTURES_DIR / "case3_handwritten_chit.png").read_bytes(),
@@ -54,8 +54,8 @@ async def main() -> None:
             (
                 "Case 4: Unclear/Ambiguous (Ask Instead of Guessing)",
                 dict(
-                    phone_jid="919820112233@s.whatsapp.net",
-                    sender_name="Rajesh Sharma",
+                    phone_jid="910000000004@s.whatsapp.net",
+                    sender_name="Ayushi T",
                     input_format="text",
                     text="Naya order: 20 atta aur 5 cold drink bhej do",
                 ),
@@ -63,8 +63,8 @@ async def main() -> None:
             (
                 "Case 5: PDF PO Credit Rule Hold",
                 dict(
-                    phone_jid="919811998877@s.whatsapp.net",
-                    sender_name="Vikram Gupta",
+                    phone_jid="910000000005@s.whatsapp.net",
+                    sender_name="Ayushi S",
                     input_format="pdf",
                     text="Attached Purchase Order PDF",
                     media_bytes=(FIXTURES_DIR / "case5_purchase_order.pdf").read_bytes(),
@@ -76,8 +76,8 @@ async def main() -> None:
             (
                 "Case 6: Context Gatekeeper Follow-Up",
                 dict(
-                    phone_jid="919820112233@s.whatsapp.net",
-                    sender_name="Rajesh Sharma",
+                    phone_jid="910000000001@s.whatsapp.net",
+                    sender_name="Tanush",
                     input_format="text",
                     text="Ok make it 2 boxes only",
                 ),

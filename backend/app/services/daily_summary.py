@@ -208,7 +208,7 @@ async def build_daily_summary(
     status_counts = Counter(o.status for o in orders)
     guard_counts = Counter(o.guard_status for o in active_orders)
 
-    approved_orders = [o for o in active_orders if o.status == "approved"]
+    approved_orders = [o for o in active_orders if o.status in {"approved", "dispatched", "delivered"}]
     pending_orders = [o for o in active_orders if o.status == "pending_approval"]
     held_orders = [o for o in active_orders if o.status == "held_credit"]
     clarification_orders = [

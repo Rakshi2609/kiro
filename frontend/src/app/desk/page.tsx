@@ -11,6 +11,7 @@ import {
   Image as ImageIcon,
   MessageSquare,
   Mic,
+  PackageCheck,
   Paperclip,
   Play,
   Search,
@@ -18,6 +19,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Sparkles,
+  Truck,
   X,
   Zap,
   XCircle,
@@ -28,6 +30,7 @@ import {
   approveOrder,
   CatalogItem,
   CustomerLedger,
+  dispatchOrder,
   fetchCatalog,
   fetchCustomers,
   fetchHealth,
@@ -95,20 +98,46 @@ function statusPill(status: string) {
   const map: Record<string, string> = {
     pending_approval: "border-[#E6C999] bg-[#FAF3E6] text-[#9A5B13]",
     approved: "border-[#B9D6C9] bg-[#ECF5F0] text-[#1B4D3E]",
+    dispatched: "border-[#B9D6C9] bg-[#E5F2EC] text-[#143B2F]",
+    delivered: "border-[#1B4D3E] bg-[#1B4D3E] text-white",
     held_credit: "border-red-300 bg-[#FEF2F2] text-[#991B1B]",
     needs_clarification: "border-[#D8D3C8] bg-[#EFECE4] text-[#525651]",
     clarification_sent: "border-[#E2DFD7] bg-[#F7F6F2] text-[#525651]",
     rejected: "border-[#E2DFD7] bg-[#F7F6F2] text-[#525651]",
   };
+  const label =
+    status === "approved"
+      ? "confirmed"
+      : status.replace(/_/g, " ");
   return (
     <span
       className={`inline-flex items-center rounded border px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wide ${
         map[status] || "border-[#E2DFD7] bg-[#F7F6F2] text-[#525651]"
       }`}
     >
-      {status.replace(/_/g, " ")}
+      {label}
     </span>
   );
+}
+
+function buildDefaultStageReply(d: ThreadDetail | null, dispatchNote: string): string {
+  const order = d?.orders?.[0];
+  if (!order) return "";
+  const buyer = d?.customer?.name || "Buyer";
+  const shortId = order.id.slice(-8);
+  const total = Number(order.total_amount || 0).toLocaleString("en-IN", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  const noteSuffix = dispatchNote.trim() ? `\nDispatch Note: ${dispatchNote.trim()}` : "";
+
+  if (order.status === "approved") {
+    return `Order Dispatched! Hi ${buyer}, your Order #${shortId} (Rs. ${total}) has been packed and dispatched.${noteSuffix}\nThank you for ordering with us!`;
+  }
+  if (order.status === "dispatched") {
+    return `Order Delivered! Hi ${buyer}, your Order #${shortId} (Rs. ${total}) has been delivered.${noteSuffix}\nThank you for your business!`;
+  }
+  return order.draft_reply || "";
 }
 
 export default function OrderDeskPage() {
@@ -117,6 +146,7 @@ export default function OrderDeskPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<ThreadDetail | null>(null);
   const [replyDraft, setReplyDraft] = useState("");
+  const [dispatchNote, setDispatchNote] = useState("");
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [completedCases, setCompletedCases] = useState<Record<string, boolean>>({});
   const [toast, setToast] = useState<{ type: "ok" | "err"; text: string } | null>(null);
@@ -134,7 +164,7 @@ export default function OrderDeskPage() {
   const [statusFilter, setStatusFilter] = useState<"all" | "action" | "held" | "approved">("all");
   const [threadPage, setThreadPage] = useState(1);
 
-  const [simBuyer, setSimBuyer] = useState("919820112233@s.whatsapp.net|Rajesh Sharma");
+  const [simBuyer, setSimBuyer] = useState("910000000006@s.whatsapp.net|Somil");
   const [customers, setCustomers] = useState<CustomerLedger[]>([]);
   const [catalog, setCatalog] = useState<CatalogItem[]>([]);
   const [simFormat, setSimFormat] = useState("text");
@@ -159,7 +189,14 @@ export default function OrderDeskPage() {
       ]);
       setHealth(h);
       setThreads(list);
-      if (custList.length > 0) setCustomers(custList);
+      if (custList.length > 0) {
+        setCustomers(custList);
+        setSimBuyer((prev) =>
+          !prev || prev.startsWith("9100000000")
+            ? `${custList[0].phone_jid}|${custList[0].name}`
+            : prev
+        );
+      }
       if (catList.length > 0) setCatalog(catList);
       const target = focusThreadId || selectedIdRef.current || list[0]?.id;
       if (target) {
@@ -167,7 +204,8 @@ export default function OrderDeskPage() {
         setSelectedId(target);
         const d = await fetchThreadDetail(target);
         setDetail(d);
-        setReplyDraft(d.orders[0]?.draft_reply || "");
+        setDispatchNote("");
+        setReplyDraft(buildDefaultStageReply(d, ""));
       }
     } catch {
       // backend booting
@@ -196,7 +234,12 @@ export default function OrderDeskPage() {
       if (statusFilter === "held" && st !== "held_credit" && st !== "rejected") {
         return false;
       }
-      if (statusFilter === "approved" && st !== "approved") {
+      if (
+        statusFilter === "approved" &&
+        st !== "approved" &&
+        st !== "dispatched" &&
+        st !== "delivered"
+      ) {
         return false;
       }
       if (searchQuery.trim()) {
@@ -225,7 +268,8 @@ export default function OrderDeskPage() {
     try {
       const d = await fetchThreadDetail(tid);
       setDetail(d);
-      setReplyDraft(d.orders[0]?.draft_reply || "");
+      setDispatchNote("");
+      setReplyDraft(buildDefaultStageReply(d, ""));
       setMobilePane("chat");
     } catch (err: unknown) {
       setToast({
@@ -245,7 +289,9 @@ export default function OrderDeskPage() {
       setMobilePane("agent");
       setToast({
         type: "ok",
-        text: `Executed ${caseId}: Gate=${res.gatekeeper.decision} · Status=${res.order_status} · Guard=${res.guard_status}`,
+        text: `Executed ${caseId}: Gate=${res.gatekeeper.decision} · Status=${res.order_status} · Guard=${res.guard_status} · WA Auto-Reply=${Boolean(
+          res.whatsapp_auto_reply?.sent
+        )}`,
       });
     } catch (err: unknown) {
       setToast({ type: "err", text: err instanceof Error ? err.message : "Demo run failed" });
@@ -299,7 +345,9 @@ export default function OrderDeskPage() {
         type: "ok",
         text: `Gatekeeper=${res.gatekeeper.decision} (${Math.round(
           res.gatekeeper.confidence * 100
-        )}%) -> ${res.order_status}`,
+        )}%) -> ${res.order_status} · WA Auto-Reply=${Boolean(
+          res.whatsapp_auto_reply?.sent
+        )}`,
       });
     } catch (err: unknown) {
       setToast({ type: "err", text: err instanceof Error ? err.message : "Simulation failed" });
@@ -318,12 +366,33 @@ export default function OrderDeskPage() {
       await loadAll(detail?.thread.id);
       setToast({
         type: "ok",
-        text: `Order committed & reply dispatched (WhatsApp live sent=${Boolean(
+        text: `Order confirmed & committed (WhatsApp live sent=${Boolean(
+          res.whatsapp_delivery?.sent
+        )}). Now ready for dispatch.`,
+      });
+    } catch (err: unknown) {
+      setToast({ type: "err", text: err instanceof Error ? err.message : "Approval failed" });
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleDispatch = async (stage: "dispatched" | "delivered") => {
+    const order = detail?.orders[0];
+    if (!order) return;
+    setBusyAction(stage);
+    setToast(null);
+    try {
+      const res = await dispatchOrder(order.id, stage, dispatchNote, replyDraft);
+      await loadAll(detail?.thread.id);
+      setToast({
+        type: "ok",
+        text: `Order marked ${stage} & buyer notified (WhatsApp live sent=${Boolean(
           res.whatsapp_delivery?.sent
         )}).`,
       });
     } catch (err: unknown) {
-      setToast({ type: "err", text: err instanceof Error ? err.message : "Approval failed" });
+      setToast({ type: "err", text: err instanceof Error ? err.message : "Dispatch update failed" });
     } finally {
       setBusyAction(null);
     }
@@ -742,17 +811,23 @@ export default function OrderDeskPage() {
                   ))
                 ) : (
                   <>
-                    <option value="919820112233@s.whatsapp.net|Rajesh Sharma">
-                      Rajesh Sharma (Sharma Kirana · Hinglish)
+                    <option value="910000000001@s.whatsapp.net|Tanush">
+                      Tanush (Kirana · Hinglish)
                     </option>
-                    <option value="919765443322@s.whatsapp.net|Suresh Patil">
-                      Suresh Patil (Patil Provision · Marathi)
+                    <option value="910000000002@s.whatsapp.net|Nirvik">
+                      Nirvik (Provision · Marathi)
                     </option>
-                    <option value="919811998877@s.whatsapp.net|Vikram Gupta">
-                      Vikram Gupta (Gupta Traders · Low Credit)
+                    <option value="910000000003@s.whatsapp.net|Rishabh">
+                      Rishabh (Daily Needs · EN)
                     </option>
-                    <option value="919898776655@s.whatsapp.net|Kiran Mehta">
-                      Kiran Mehta (Mehta Daily Needs · EN)
+                    <option value="910000000004@s.whatsapp.net|Ayushi T">
+                      Ayushi T (Mart · Hinglish)
+                    </option>
+                    <option value="910000000005@s.whatsapp.net|Ayushi S">
+                      Ayushi S (Traders · Low Credit)
+                    </option>
+                    <option value="910000000006@s.whatsapp.net|Somil">
+                      Somil (Provision · Hinglish)
                     </option>
                   </>
                 )}
@@ -983,6 +1058,8 @@ export default function OrderDeskPage() {
                                 <span>Ask instead of guessing: {item.clarification_question}</span>
                               </div>
                               {latestOrder.status !== "approved" &&
+                                latestOrder.status !== "dispatched" &&
+                                latestOrder.status !== "delivered" &&
                                 latestOrder.status !== "rejected" && (
                                   <div className="flex flex-wrap items-center gap-1.5">
                                     {(item.candidates || []).map((cand) => (
@@ -1115,39 +1192,81 @@ export default function OrderDeskPage() {
                   </span>
                 </div>
 
+                {(latestOrder.status === "approved" || latestOrder.status === "dispatched") && (
+                  <input
+                    type="text"
+                    value={dispatchNote}
+                    onChange={(e) => {
+                      const nextNote = e.target.value;
+                      setDispatchNote(nextNote);
+                      setReplyDraft(buildDefaultStageReply(detail, nextNote));
+                    }}
+                    placeholder="Dispatch note / vehicle / ETA (optional, e.g., Tempo MH-12 · ETA 5 PM)"
+                    className="w-full rounded-md border border-[#D4CFC4] bg-white px-2.5 py-1.5 text-xs text-[#161816] placeholder-[#8E928E] focus:border-[#1B4D3E] focus:outline-none"
+                  />
+                )}
+
                 <textarea
-                  rows={2}
+                  rows={3}
                   value={replyDraft}
                   onChange={(e) => setReplyDraft(e.target.value)}
                   className="w-full rounded-md border border-[#D4CFC4] bg-[#F7F6F2] p-2.5 text-xs text-[#161816] focus:border-[#005588] focus:bg-white focus:outline-none"
                 />
 
                 <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    disabled={
-                      busyAction !== null ||
-                      latestOrder.status === "approved" ||
-                      latestOrder.status === "rejected"
-                    }
-                    onClick={handleApprove}
-                    className="touch-target inline-flex flex-1 items-center justify-center gap-1.5 rounded-md bg-[#1B4D3E] px-3 py-2 text-xs font-semibold text-white transition hover:bg-[#143B2F] disabled:opacity-40"
-                  >
-                    <CheckCircle2 className="h-4 w-4" />
-                    {latestOrder.status === "approved"
-                      ? `Approved by ${latestOrder.approved_by}`
-                      : latestOrder.status === "held_credit"
-                      ? "Send Credit-Hold Notice on WhatsApp"
-                      : latestOrder.status === "needs_clarification"
-                      ? "Send Clarification on WhatsApp"
-                      : "Approve & Send WhatsApp Confirmation"}
-                  </button>
-                  <button
-                    disabled={busyAction !== null || latestOrder.status === "approved"}
-                    onClick={handleReject}
-                    className="touch-target inline-flex items-center gap-1 rounded-md border border-red-300 bg-[#FEF2F2] px-3 py-2 text-xs font-semibold text-[#991B1B] transition hover:bg-red-100 disabled:opacity-40"
-                  >
-                    <XCircle className="h-4 w-4" /> Reject
-                  </button>
+                  {latestOrder.status === "approved" ? (
+                    <button
+                      disabled={busyAction !== null}
+                      onClick={() => handleDispatch("dispatched")}
+                      className="touch-target inline-flex flex-1 items-center justify-center gap-1.5 rounded-md bg-[#1B4D3E] px-3 py-2 text-xs font-semibold text-white transition hover:bg-[#143B2F] disabled:opacity-40"
+                    >
+                      <Truck className="h-4 w-4" />
+                      {busyAction === "dispatched"
+                        ? "Sending Dispatch Update..."
+                        : "Confirm Dispatch & Notify Buyer on WhatsApp"}
+                    </button>
+                  ) : latestOrder.status === "dispatched" ? (
+                    <button
+                      disabled={busyAction !== null}
+                      onClick={() => handleDispatch("delivered")}
+                      className="touch-target inline-flex flex-1 items-center justify-center gap-1.5 rounded-md bg-[#1B4D3E] px-3 py-2 text-xs font-semibold text-white transition hover:bg-[#143B2F] disabled:opacity-40"
+                    >
+                      <PackageCheck className="h-4 w-4" />
+                      {busyAction === "delivered"
+                        ? "Sending Delivery Receipt..."
+                        : "Mark Delivered & Notify Buyer on WhatsApp"}
+                    </button>
+                  ) : latestOrder.status === "delivered" ? (
+                    <div className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-md border border-[#B9D6C9] bg-[#ECF5F0] px-3 py-2 text-xs font-semibold text-[#1B4D3E]">
+                      <PackageCheck className="h-4 w-4" />
+                      Order Delivered &amp; Completed
+                    </div>
+                  ) : (
+                    <button
+                      disabled={busyAction !== null || latestOrder.status === "rejected"}
+                      onClick={handleApprove}
+                      className="touch-target inline-flex flex-1 items-center justify-center gap-1.5 rounded-md bg-[#1B4D3E] px-3 py-2 text-xs font-semibold text-white transition hover:bg-[#143B2F] disabled:opacity-40"
+                    >
+                      <CheckCircle2 className="h-4 w-4" />
+                      {latestOrder.status === "held_credit"
+                        ? "Send Credit-Hold Notice on WhatsApp"
+                        : latestOrder.status === "needs_clarification"
+                        ? "Send Clarification on WhatsApp"
+                        : "Confirm Order & Send on WhatsApp"}
+                    </button>
+                  )}
+
+                  {latestOrder.status !== "approved" &&
+                    latestOrder.status !== "dispatched" &&
+                    latestOrder.status !== "delivered" && (
+                      <button
+                        disabled={busyAction !== null || latestOrder.status === "rejected"}
+                        onClick={handleReject}
+                        className="touch-target inline-flex items-center gap-1 rounded-md border border-red-300 bg-[#FEF2F2] px-3 py-2 text-xs font-semibold text-[#991B1B] transition hover:bg-red-100 disabled:opacity-40"
+                      >
+                        <XCircle className="h-4 w-4" /> Reject
+                      </button>
+                    )}
                 </div>
               </div>
             </>

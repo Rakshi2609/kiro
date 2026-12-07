@@ -137,7 +137,7 @@ export default function LedgerPage() {
       await loadData();
       setBillBanner({
         type: "ok",
-        text: `Restocked inventory from ${committed.bill_number} (+${committed.items.reduce((acc, it) => acc + it.qty, 0)} units added).`,
+        text: `Updated catalog & restocked from ${committed.bill_number} (+${committed.items.reduce((acc, it) => acc + it.qty, 0)} units; prices & new products synced to SKU catalog).`,
       });
     } catch (err: unknown) {
       setBillBanner({
@@ -485,10 +485,11 @@ export default function LedgerPage() {
                     <table className="w-full text-left text-xs">
                       <thead className="border-b border-[#E2DFD7] bg-[#F7F6F2] font-mono text-[10px] uppercase text-[#525651]">
                         <tr>
-                          <th className="px-3 py-2">SKU Matched</th>
+                          <th className="px-3 py-2">SKU Matched / New</th>
                           <th className="px-3 py-2 text-right">Qty</th>
                           <th className="px-3 py-2 text-right">Stock After</th>
                           <th className="px-3 py-2 text-right">Unit Cost</th>
+                          <th className="px-3 py-2 text-right">Sell Price</th>
                           <th className="px-3 py-2 text-right">Line Cost</th>
                         </tr>
                       </thead>
@@ -499,23 +500,30 @@ export default function LedgerPage() {
                               {draftBill.status === "committed" ? (
                                 <>
                                   <div className="font-mono font-bold text-[#005588]">
-                                    {it.sku_code || "UNMATCHED"}
+                                    {it.sku_code || "NEW"}
                                   </div>
                                   <div className="text-[11px] text-[#525651]">{it.name}</div>
                                 </>
                               ) : (
-                                <select
-                                  value={it.sku_code || ""}
-                                  onChange={(e) => updateDraftItem(idx, { sku_code: e.target.value })}
-                                  className="w-full max-w-[230px] rounded border border-[#D4CFC4] bg-white px-2 py-1 text-[11px] font-semibold text-[#161816]"
-                                >
-                                  <option value="">-- Unmatched ({it.raw_name}) --</option>
-                                  {catalog.map((c) => (
-                                    <option key={c.sku_code} value={c.sku_code}>
-                                      {c.sku_code} · {c.name}
-                                    </option>
-                                  ))}
-                                </select>
+                                <div className="space-y-1">
+                                  <select
+                                    value={catalog.some((c) => c.sku_code === it.sku_code) ? it.sku_code || "" : ""}
+                                    onChange={(e) => updateDraftItem(idx, { sku_code: e.target.value })}
+                                    className="w-full max-w-[230px] rounded border border-[#D4CFC4] bg-white px-2 py-1 text-[11px] font-semibold text-[#161816]"
+                                  >
+                                    <option value="">+ Add New SKU ({it.raw_name})</option>
+                                    {catalog.map((c) => (
+                                      <option key={c.sku_code} value={c.sku_code}>
+                                        {c.sku_code} · {c.name}
+                                      </option>
+                                    ))}
+                                  </select>
+                                  {!catalog.some((c) => c.sku_code === it.sku_code) && (
+                                    <div className="font-mono text-[10px] text-[#1B4D3E]">
+                                      NEW SKU: {it.sku_code} (will be created &amp; indexed)
+                                    </div>
+                                  )}
+                                </div>
                               )}
                             </td>
                             <td className="px-3 py-2 text-right font-mono font-semibold">
@@ -544,6 +552,20 @@ export default function LedgerPage() {
                                   step="0.5"
                                   value={it.unit_cost}
                                   onChange={(e) => updateDraftItem(idx, { unit_cost: Number(e.target.value) })}
+                                  className="w-20 rounded border border-[#D4CFC4] px-1.5 py-1 text-right font-mono text-xs"
+                                />
+                              )}
+                            </td>
+                            <td className="px-3 py-2 text-right font-mono tabular-nums">
+                              {draftBill.status === "committed" ? (
+                                `₹${it.sell_price.toLocaleString("en-IN")}`
+                              ) : (
+                                <input
+                                  type="number"
+                                  min="0"
+                                  step="0.5"
+                                  value={it.sell_price}
+                                  onChange={(e) => updateDraftItem(idx, { sell_price: Number(e.target.value) })}
                                   className="w-20 rounded border border-[#D4CFC4] px-1.5 py-1 text-right font-mono text-xs"
                                 />
                               )}

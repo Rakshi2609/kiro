@@ -24,6 +24,59 @@ from app.services.context_gatekeeper import evaluate_context_gate
 from app.services.gemini_client import gemini_service
 from app.services.image_utils import infer_media_mime, normalize_image_for_vision
 from app.services.sie_client import sie_service
+
+
+COMMITTED_ORDER_STATUSES = {"approved", "dispatched", "delivered"}
+
+
+def _build_fulfillment_reply(
+    customer: Optional[Customer],
+    order: Order,
+    stage: str,
+    note: str = "",
+) -> str:
+    """Formats a clear buyer-facing confirmation, dispatch, or delivery WhatsApp update."""
+    buyer_name = (customer.name if customer else "Buyer").strip() or "Buyer"
+    lang = str((order.structured_json or {}).get("detected_language", "en")).lower()
+    short_id = order.id[-8:]
+    lines = []
+    for item in (order.structured_json or {}).get("items", []):
+        if item.get("status") == "matched":
+            q = item.get("filled_qty", item.get("qty", 0))
+            name = item.get("name", item.get("raw_name", "Item"))
+            unit_p = item.get("unit_price", 0)
+            line_tot = item.get("line_total", 0)
+            lines.append(f"- {q}x {name} @ Rs.{unit_p:,.0f} = Rs.{line_tot:,.0f}")
+    items_block = "\n".join(lines)
+    note_line = f"\nDispatch Note: {note.strip()}" if note.strip() else ""
+
+    if lang in {"hinglish", "hindi", "marathi"}:
+        if stage == "approved":
+            head = f"Order Confirmed! {buyer_name} ji, aapka Order #{short_id} confirm ho gaya hai aur stock reserve kar diya gaya hai."
+            tail = "Dispatch hote hi aapko update bheja jayega."
+        elif stage == "dispatched":
+            head = f"Order Dispatched! {buyer_name} ji, aapka Order #{short_id} pack hokar dispatch ho chuka hai.{note_line}"
+            tail = "Delivery milne par zaroor batayein. Dhanyawad!"
+        else:
+            head = f"Order Delivered! {buyer_name} ji, aapka Order #{short_id} deliver ho chuka hai.{note_line}"
+            tail = "Kiro OrderDesk ke saath order karne ke liye dhanyawad!"
+    else:
+        if stage == "approved":
+            head = f"Order Confirmed! Hi {buyer_name}, your Order #{short_id} is confirmed and inventory has been reserved."
+            tail = "We will send another update as soon as it is dispatched."
+        elif stage == "dispatched":
+            head = f"Order Dispatched! Hi {buyer_name}, your Order #{short_id} has been packed and dispatched.{note_line}"
+            tail = "Thank you for ordering with us!"
+        else:
+            head = f"Order Delivered! Hi {buyer_name}, your Order #{short_id} has been delivered.{note_line}"
+            tail = "Thank you for your business!"
+
+    parts = [head]
+    if items_block:
+        parts.append(items_block)
+    parts.append(f"Grand Total: Rs. {order.total_amount:,.2f}")
+    parts.append(tail)
+    return "\n\n".join(parts)
 from app.services.sku_matcher import match_sku_item
 
 
@@ -46,6 +99,20 @@ async def _add_trace(
             payload=payload,
         )
     )
+
+
+def _format_matched_summary(matched_lines: list[dict[str, Any]]) -> str:
+    parts: list[str] = []
+    for m in matched_lines:
+        if m.get("status") != "matched":
+            continue
+        q = m.get("filled_qty", m.get("qty"))
+        u = m.get("unit", "unit")
+        label = m.get("name") or m.get("sku_code") or m.get("raw_name")
+        up = float(m.get("unit_price") or 0.0)
+        lt = float(m.get("line_total") or 0.0)
+        parts.append(f"{q} {u} {label} ({m.get('sku_code')}) @ Rs.{up:,.0f} = Rs.{lt:,.0f}")
+    return "; ".join(parts) or "Pending clarification"
 
 
 def _extract_pdf_text(pdf_bytes: bytes) -> str:
@@ -202,10 +269,16 @@ async def process_inbound_message(
         gate_input_text,
         labels=["product", "quantity", "unit", "delivery_date", "brand"],
     )
+    clean_media_mime = media_mime.split(";")[0].strip() if media_mime else None
+    send_media_bytes = (
+        media_bytes
+        if (input_format in {"image", "pdf"} or (input_format == "voice" and not preprocessed_text))
+        else None
+    )
     extracted, ext_prov, ext_ms = gemini_service.extract_order_multimodal(
         text=preprocessed_text or text,
-        media_bytes=media_bytes if input_format in {"image", "voice", "pdf"} else None,
-        media_mime=media_mime,
+        media_bytes=send_media_bytes,
+        media_mime=clean_media_mime,
         thread_context=gate.injected_context,
     )
     if not isinstance(extracted, dict):
@@ -256,7 +329,13 @@ async def process_inbound_message(
         if not raw_name:
             continue
 
-        match = await match_sku_item(db, raw_name=raw_name, qty=qty, unit=unit)
+        # Preserve pack/container cues if LLM placed e.g. "5L jar" or "48 peti" into `unit`
+        search_name = raw_name
+        if unit and unit.lower() != "unit" and unit.lower() not in raw_name.lower():
+            if any(ch.isdigit() for ch in unit) or unit.lower() in {"peti", "jar", "pouch", "carton", "tin", "can"}:
+                search_name = f"{raw_name} {unit}".strip()
+
+        match = await match_sku_item(db, raw_name=search_name, qty=qty, unit=unit)
         if match["status"] != "matched":
             clarifications.append(match["clarification_question"])
             matched_lines.append(match)
@@ -337,11 +416,7 @@ async def process_inbound_message(
         )
 
     # 7. Draft Reply in Buyer Language (never discloses stockouts) & Run SIE Guard
-    matched_summary = ", ".join(
-        f"{m.get('filled_qty', m.get('qty'))} {m.get('unit')} {m.get('sku_code', m.get('raw_name'))}"
-        for m in matched_lines
-        if m.get("status") == "matched"
-    ) or "Pending clarification"
+    matched_summary = _format_matched_summary(matched_lines)
 
     draft_reply, reply_prov, reply_ms = gemini_service.draft_reply(
         buyer_name=customer.name.split()[0],
@@ -471,10 +546,24 @@ async def approve_and_commit_order(
     order = await db.get(Order, order_id)
     if not order:
         raise ValueError("Order not found")
-    if order.status in {"approved", "rejected", "superseded"}:
+    if order.status in COMMITTED_ORDER_STATUSES | {"rejected", "superseded"}:
         raise ValueError(f"Order is already '{order.status}' and cannot be re-committed")
 
-    reply_to_send = (override_reply or order.draft_reply).strip()
+    customer = await db.get(Customer, order.customer_id)
+    raw_override = (override_reply or "").strip()
+    pre_approval_draft = (order.draft_reply or "").strip()
+    # Replace pre-approval "will follow shortly" quote automatically unless operator wrote custom text
+    if order.status == "pending_approval" and (
+        not raw_override
+        or (
+            raw_override == pre_approval_draft
+            and any(p in pre_approval_draft.lower() for p in ("follow shortly", "jaldi", "awaiting"))
+        )
+    ):
+        reply_to_send = _build_fulfillment_reply(customer, order, "approved")
+    else:
+        reply_to_send = raw_override or pre_approval_draft
+
     guard_status, guard_reason, _, _ = sie_service.guard_reply(
         reply_text=reply_to_send,
         order_status="approved" if order.status == "pending_approval" else order.status,
@@ -485,7 +574,6 @@ async def approve_and_commit_order(
 
     # Deduct stock & update customer balance only when committing an approvable order
     if order.status == "pending_approval":
-        customer = await db.get(Customer, order.customer_id)
         if customer:
             avail_credit = round(customer.credit_limit - customer.outstanding_balance, 2)
             if order.total_amount > avail_credit:
@@ -507,6 +595,15 @@ async def approve_and_commit_order(
     order.draft_reply = reply_to_send
     order.approved_by = approved_by
     order.approved_at = utcnow()
+    if order.status == "approved":
+        order.structured_json = {
+            **(order.structured_json or {}),
+            "fulfillment": {
+                "stage": "confirmed",
+                "updated_by": approved_by,
+                "updated_at": order.approved_at.isoformat(),
+            },
+        }
 
     thread = await db.get(ConversationThread, order.thread_id)
     if thread:
@@ -529,7 +626,94 @@ async def approve_and_commit_order(
     await db.commit()
     await db.refresh(order)
 
+    return order, customer.phone_jid if customer else ""
+
+
+async def dispatch_committed_order(
+    db: AsyncSession,
+    *,
+    order_id: str,
+    stage: str = "dispatched",
+    dispatched_by: str = "Distributor Ops",
+    dispatch_note: str = "",
+    override_reply: Optional[str] = None,
+) -> tuple[Order, str]:
+    """Transitions an approved order to 'dispatched' (or 'delivered') and prepares WhatsApp update."""
+    target_stage = stage.strip().lower()
+    if target_stage not in {"dispatched", "delivered"}:
+        raise ValueError("Dispatch stage must be 'dispatched' or 'delivered'")
+
+    order = await db.get(Order, order_id)
+    if not order:
+        raise ValueError("Order not found")
+    if target_stage == "dispatched" and order.status != "approved":
+        raise ValueError(f"Only 'approved' orders can be marked dispatched (current status: '{order.status}')")
+    if target_stage == "delivered" and order.status not in {"approved", "dispatched"}:
+        raise ValueError(f"Order in status '{order.status}' cannot be marked delivered")
+
     customer = await db.get(Customer, order.customer_id)
+    reply_to_send = (override_reply or "").strip() or _build_fulfillment_reply(
+        customer, order, target_stage, note=dispatch_note
+    )
+    guard_status, guard_reason, guard_provider, guard_ms = sie_service.guard_reply(
+        reply_text=reply_to_send,
+        order_status=target_stage,
+        total_amount=order.total_amount,
+    )
+    if guard_status == "BLOCKED":
+        raise ValueError(f"Blocked by SIE Guard: {guard_reason}")
+
+    now = utcnow()
+    existing_fulfillment = dict((order.structured_json or {}).get("fulfillment") or {})
+    existing_fulfillment.update(
+        {
+            "stage": target_stage,
+            f"{target_stage}_by": dispatched_by,
+            f"{target_stage}_at": now.isoformat(),
+            "dispatch_note": dispatch_note.strip() or existing_fulfillment.get("dispatch_note", ""),
+        }
+    )
+    order.structured_json = {
+        **(order.structured_json or {}),
+        "fulfillment": existing_fulfillment,
+    }
+    order.status = target_stage
+    order.draft_reply = reply_to_send
+
+    thread = await db.get(ConversationThread, order.thread_id)
+    if thread:
+        thread.status = "closed"
+        thread.last_activity_at = now
+
+    outbound_msg = Message(
+        thread_id=order.thread_id,
+        direction="outbound",
+        input_format="text",
+        detected_language=(order.structured_json or {}).get("detected_language", "en"),
+        raw_text=reply_to_send,
+        normalized_text=reply_to_send,
+    )
+    db.add(outbound_msg)
+    await db.flush()
+    db.add(
+        AgentTrace(
+            thread_id=order.thread_id,
+            message_id=outbound_msg.id,
+            step_name="order_fulfillment",
+            provider=guard_provider,
+            latency_ms=guard_ms,
+            payload={
+                "order_id": order.id,
+                "stage": target_stage,
+                "dispatched_by": dispatched_by,
+                "dispatch_note": dispatch_note.strip(),
+                "guard_status": guard_status,
+            },
+        )
+    )
+    await db.commit()
+    await db.refresh(order)
+
     return order, customer.phone_jid if customer else ""
 
 
@@ -582,11 +766,7 @@ def _evaluate_credit_and_reply(
             else f"{credit_rule_text} All items ready for dispatch review."
         )
 
-    matched_summary = ", ".join(
-        f"{m.get('filled_qty', m.get('qty'))} {m.get('unit')} {m.get('sku_code', m.get('raw_name'))}"
-        for m in matched_lines
-        if m.get("status") == "matched"
-    ) or "Pending clarification"
+    matched_summary = _format_matched_summary(matched_lines)
 
     draft_reply, _, _ = gemini_service.draft_reply(
         buyer_name=customer.name.split()[0],
@@ -623,7 +803,7 @@ async def resolve_order_items(
     order = await db.get(Order, order_id)
     if not order:
         raise ValueError("Order not found")
-    if order.status in {"approved", "rejected", "superseded"}:
+    if order.status in COMMITTED_ORDER_STATUSES | {"rejected", "superseded"}:
         raise ValueError(f"Order is already '{order.status}' and cannot be modified")
 
     customer = await db.get(Customer, order.customer_id)
@@ -853,6 +1033,7 @@ async def get_owner_settings(db: AsyncSession) -> dict[str, Any]:
     return {
         "owner_whatsapp_jid": kv.get("owner_whatsapp_jid", ""),
         "auto_notify_owner_alerts": kv.get("auto_notify_owner_alerts", "false").lower() == "true",
+        "auto_reply_whatsapp": kv.get("auto_reply_whatsapp", "true").lower() == "true",
     }
 
 
@@ -861,6 +1042,7 @@ async def update_owner_settings(
     *,
     owner_whatsapp_jid: Optional[str] = None,
     auto_notify_owner_alerts: Optional[bool] = None,
+    auto_reply_whatsapp: Optional[bool] = None,
 ) -> dict[str, Any]:
     updates: dict[str, str] = {}
     if owner_whatsapp_jid is not None:
@@ -871,6 +1053,8 @@ async def update_owner_settings(
         updates["owner_whatsapp_jid"] = raw
     if auto_notify_owner_alerts is not None:
         updates["auto_notify_owner_alerts"] = "true" if auto_notify_owner_alerts else "false"
+    if auto_reply_whatsapp is not None:
+        updates["auto_reply_whatsapp"] = "true" if auto_reply_whatsapp else "false"
 
     for k, v in updates.items():
         existing = await db.get(AppSetting, k)
@@ -885,16 +1069,61 @@ async def update_owner_settings(
 async def send_whatsapp_gateway_message(jid: str, text: str) -> dict[str, Any]:
     if not jid:
         return {"sent": False, "reason": "No WhatsApp JID configured"}
+    clean_jid = jid.strip()
+    if clean_jid.startswith("9100000000"):
+        return {
+            "sent": False,
+            "simulated": True,
+            "reason": f"Reserved placeholder JID ({clean_jid}); logged in OrderDesk only.",
+        }
     settings = get_settings()
+    if not settings.wa_gateway_url.strip():
+        return {"sent": False, "simulated": True, "reason": "WhatsApp gateway URL disabled"}
     try:
-        async with httpx.AsyncClient(timeout=5.0) as client:
+        async with httpx.AsyncClient(timeout=15.0) as client:
             r = await client.post(
                 f"{settings.wa_gateway_url.rstrip('/')}/wa/send",
-                json={"jid": jid, "text": text},
+                json={"jid": clean_jid, "text": text},
             )
             return r.json()
     except Exception as exc:
         return {"sent": False, "reason": str(exc)}
+
+
+async def auto_dispatch_whatsapp_reply(
+    db: AsyncSession,
+    *,
+    phone_jid: str,
+    result: dict[str, Any],
+) -> dict[str, Any]:
+    """
+    When auto_reply_whatsapp is enabled and SIE Guard passes, automatically sends
+    the price-quoted draft reply (or clarification / hold notice) on WhatsApp without
+    auto-committing stock or credit (approval remains human-in-the-loop).
+    """
+    cfg = await get_owner_settings(db)
+    if not cfg.get("auto_reply_whatsapp", True):
+        return {"sent": False, "skipped": "auto_reply_disabled"}
+    if result.get("guard_status") != "PASS":
+        return {"sent": False, "skipped": "blocked_by_guard"}
+    reply_text = (result.get("draft_reply") or "").strip()
+    if not reply_text:
+        return {"sent": False, "skipped": "empty_reply"}
+
+    delivery = await send_whatsapp_gateway_message(phone_jid, reply_text)
+    if delivery.get("sent"):
+        db.add(
+            Message(
+                thread_id=result["thread_id"],
+                direction="outbound",
+                input_format="text",
+                detected_language=result.get("detected_language", "hinglish"),
+                raw_text=reply_text,
+                normalized_text=reply_text,
+            )
+        )
+        await db.commit()
+    return delivery
 
 
 async def _maybe_notify_owner_stock_alert(

@@ -2,13 +2,25 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from sqlalchemy import func, select
+
 from app.api.routes import router
-from app.db.seed import seed_database
+from app.core.config import get_settings
+from app.db.database import AsyncSessionLocal, init_db
+from app.db.models import SkuCatalog
+from app.db.seed import seed_catalog_only, seed_database
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    await seed_database()
+    await init_db()
+    if get_settings().auto_seed_demo_data:
+        await seed_database()
+    else:
+        async with AsyncSessionLocal() as db:
+            count = (await db.execute(select(func.count(SkuCatalog.id)))).scalar_one()
+            if count == 0:
+                await seed_catalog_only()
     yield
 
 

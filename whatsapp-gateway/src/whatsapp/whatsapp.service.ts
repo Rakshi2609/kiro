@@ -1,5 +1,6 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import makeWASocket, {
+  Browsers,
   DisconnectReason,
   downloadMediaMessage,
   fetchLatestBaileysVersion,
@@ -42,9 +43,14 @@ export class WhatsAppService implements OnModuleInit {
   );
 
   async onModuleInit() {
-    // Auto-start connection if existing session exists in DB, otherwise wait or expose QR
+    // Auto-start connection if existing session exists in DB, retrying once if backend is warming up
     this.connect({ usePairingCode: false }).catch((err) => {
       this.logger.warn(`Initial WhatsApp connect deferred: ${err?.message}`);
+      setTimeout(() => {
+        if (this.status === 'disconnected') {
+          this.connect({ usePairingCode: false }).catch(() => {});
+        }
+      }, 3000);
     });
   }
 
@@ -111,13 +117,14 @@ export class WhatsAppService implements OnModuleInit {
       auth: state,
       printQRInTerminal: false,
       logger: pino({ level: 'silent' }) as any,
-      browser: ['Kiro OrderDesk', 'Chrome', '22.04'],
+      browser: Browsers.ubuntu('Chrome'),
     });
     this.sock = sock;
 
     sock.ev.on('creds.update', saveCreds);
 
     sock.ev.on('connection.update', async (update) => {
+      if (this.sock !== sock) return;
       const { connection, lastDisconnect, qr } = update;
 
       if (qr && !options.usePairingCode) {
@@ -132,6 +139,7 @@ export class WhatsAppService implements OnModuleInit {
         this.qrRaw = null;
         this.qrDataUrl = null;
         this.pairingCode = null;
+        this.lastError = null;
         this.connectedUser = {
           id: sock.user?.id,
           name: sock.user?.name,
@@ -142,6 +150,7 @@ export class WhatsAppService implements OnModuleInit {
       if (connection === 'close') {
         const statusCode = (lastDisconnect?.error as Boom)?.output?.statusCode;
         const loggedOut = statusCode === DisconnectReason.loggedOut;
+        const restartRequired = statusCode === DisconnectReason.restartRequired;
         this.connectedUser = null;
         this.pairingCode = null;
         this.lastError = (lastDisconnect?.error as any)?.message || `Closed (${statusCode ?? 'unknown'})`;
@@ -150,12 +159,18 @@ export class WhatsAppService implements OnModuleInit {
         if (loggedOut && this.clearSessionFn) {
           this.logger.warn('WhatsApp logged out; clearing DB session.');
           await this.clearSessionFn();
-        } else if (!options.usePairingCode) {
+        } else if (
+          restartRequired ||
+          sock.authState?.creds?.registered ||
+          Boolean(sock.authState?.creds?.me?.id)
+        ) {
+          const delayMs = restartRequired ? 500 : 4000;
+          this.logger.log(`Reconnecting WhatsApp socket in ${delayMs}ms (code=${statusCode})...`);
           setTimeout(() => {
             if (this.status === 'disconnected') {
               this.connect({ usePairingCode: false }).catch(() => {});
             }
-          }, 4000);
+          }, delayMs);
         }
       }
     });
@@ -223,12 +238,35 @@ export class WhatsAppService implements OnModuleInit {
       };
     }
 
-    await this.sock.sendMessage(normalizedJid, { text });
-    return { sent: true, jid: normalizedJid };
+    try {
+      this.logger.log(`Sending WhatsApp message to ${normalizedJid} (${text.length} chars)`);
+      const sentMsg = await this.sock.sendMessage(normalizedJid, { text });
+      const msgId = sentMsg?.key?.id || null;
+      this.logger.log(`WhatsApp message dispatched to ${normalizedJid} (id=${msgId})`);
+      return {
+        sent: true,
+        jid: normalizedJid,
+        targetJid: sentMsg?.key?.remoteJid || normalizedJid,
+        messageId: msgId,
+      };
+    } catch (err: any) {
+      const reason = err?.message || 'Failed to send WhatsApp message';
+      this.logger.error(`Failed to send WhatsApp message to ${normalizedJid}: ${reason}`);
+      return {
+        sent: false,
+        jid: normalizedJid,
+        reason,
+      };
+    }
   }
 
   private async handleInboundMessage(msg: any) {
-    const remoteJid: string = msg.key.remoteJid || '';
+    const rawJid: string = msg.key.remoteJid || '';
+    const altJid: string = msg.key.remoteJidAlt || '';
+    const remoteJid: string =
+      rawJid.endsWith('@lid') && altJid && altJid.includes('@s.whatsapp.net')
+        ? altJid
+        : rawJid;
     if (!remoteJid || remoteJid.endsWith('@g.us') || remoteJid === 'status@broadcast') {
       return; // Focus on 1:1 B2B buyer chats
     }
@@ -313,7 +351,7 @@ export class WhatsAppService implements OnModuleInit {
           media_filename: mediaFilename,
           media_mime: mediaMime,
         },
-        { timeout: 30000 },
+        { timeout: 120000 },
       );
     } catch (err: any) {
       this.logger.error(`Failed to forward WhatsApp message to Python backend: ${err?.message}`);

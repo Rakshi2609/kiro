@@ -388,6 +388,30 @@ export async function approveOrder(
   return res.json();
 }
 
+export async function dispatchOrder(
+  orderId: string,
+  stage: "dispatched" | "delivered" = "dispatched",
+  dispatchNote = "",
+  overrideReply?: string,
+  dispatchedBy = "Distributor Ops"
+) {
+  const res = await fetch(`${BACKEND_URL}/api/v1/orders/${orderId}/dispatch`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      stage,
+      dispatch_note: dispatchNote,
+      override_reply: overrideReply,
+      dispatched_by: dispatchedBy,
+    }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: "Dispatch update failed" }));
+    throw new Error(err.detail || "Dispatch update failed");
+  }
+  return res.json();
+}
+
 export async function rejectOrder(orderId: string) {
   const res = await fetch(`${BACKEND_URL}/api/v1/orders/${orderId}/reject`, {
     method: "POST",
@@ -512,6 +536,7 @@ export async function recordCustomerPayment(
 export interface OwnerSettings {
   owner_whatsapp_jid: string;
   auto_notify_owner_alerts: boolean;
+  auto_reply_whatsapp: boolean;
 }
 
 export async function fetchOwnerSettings(): Promise<OwnerSettings> {

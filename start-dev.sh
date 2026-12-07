@@ -5,7 +5,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 echo "Starting Kiro OrderDesk services..."
 
-(cd "$ROOT_DIR/backend" && uv run python -m app.db.seed && uv run uvicorn app.main:app --host 0.0.0.0 --port 8000) &
+(cd "$ROOT_DIR/backend" && uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8000) &
 PID_BACKEND=$!
 
 (cd "$ROOT_DIR/whatsapp-gateway" && npm run start:dev) &

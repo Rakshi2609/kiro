@@ -1,5 +1,6 @@
 import io
 import os
+import re
 import time
 from typing import Any, Optional
 
@@ -9,9 +10,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.db.models import PurchaseBill, SkuCatalog, utcnow
+from app.db.vectors import deterministic_local_embedding
 from app.services.gemini_client import gemini_service
 from app.services.image_utils import infer_media_mime, normalize_image_for_vision
+from app.services.sie_client import sie_service
 from app.services.sku_matcher import match_sku_item
+
+
+def _slug_sku_code(raw_name: str) -> str:
+    cleaned = re.sub(r"[^A-Za-z0-9]+", "-", raw_name.upper()).strip("-")
+    return (cleaned[:28] or "NEW-SKU").strip("-")
 
 
 def _extract_pdf_text(pdf_bytes: bytes) -> str:
@@ -139,23 +147,31 @@ async def analyze_purchase_bill(
             cost_source = "unknown"
 
         line_cost = round(unit_cost * qty, 2)
-        sell_price = round(float(sku.unit_price), 2) if sku else 0.0
+        extracted_sell = item.get("sell_price")
+        if extracted_sell is not None and float(extracted_sell) > 0:
+            sell_price = round(float(extracted_sell), 2)
+        elif sku is not None:
+            sell_price = round(float(sku.unit_price), 2)
+        elif unit_cost > 0:
+            sell_price = round(unit_cost * 1.18, 2)
+        else:
+            sell_price = 0.0
         line_retail = round(sell_price * qty, 2)
-        line_margin = round(line_retail - line_cost, 2) if sku else 0.0
+        line_margin = round(line_retail - line_cost, 2)
 
         est_cost_total += line_cost
         est_retail_total += line_retail
 
         resolved_lines.append(
             {
-                "status": "matched" if sku else "unmatched",
+                "status": "matched" if sku else "new_product",
                 "raw_name": raw_name,
-                "sku_code": sku.sku_code if sku else None,
+                "sku_code": sku.sku_code if sku else _slug_sku_code(raw_name),
                 "name": sku.name if sku else raw_name,
                 "qty": qty,
                 "unit": sku.unit if sku else unit,
                 "current_stock": sku.stock_qty if sku else 0,
-                "projected_stock": (sku.stock_qty + qty) if sku else 0,
+                "projected_stock": (sku.stock_qty + qty) if sku else qty,
                 "unit_cost": unit_cost,
                 "line_cost": line_cost,
                 "sell_price": sell_price,
@@ -214,9 +230,11 @@ async def confirm_purchase_bill(
     updated_lines: list[dict[str, Any]] = []
 
     for line in items:
-        sku_code = line.get("sku_code")
+        raw_name = str(line.get("raw_name") or line.get("name") or "").strip()
+        sku_code = (line.get("sku_code") or "").strip() or (_slug_sku_code(raw_name) if raw_name else "")
         qty = max(0, int(float(line.get("qty", 0) or 0)))
         unit_cost = round(float(line.get("unit_cost", 0.0) or 0.0), 2)
+        requested_sell = round(float(line.get("sell_price", 0.0) or 0.0), 2)
         sku = None
         if sku_code:
             res = await db.execute(select(SkuCatalog).where(SkuCatalog.sku_code == sku_code))
@@ -227,9 +245,32 @@ async def confirm_purchase_bill(
                 sku.cost_price = unit_cost
             else:
                 unit_cost = round(float(sku.cost_price or sku.unit_price * 0.84), 2)
+            if requested_sell > 0:
+                sku.unit_price = requested_sell
             sell_price = round(float(sku.unit_price), 2)
+        elif not sku and raw_name and qty > 0:
+            sell_price = requested_sell if requested_sell > 0 else round((unit_cost * 1.18) if unit_cost > 0 else 100.0, 2)
+            unit_label = str(line.get("unit") or "unit")
+            embed_text = f"{sku_code} {raw_name} {unit_label}"
+            emb, _, _ = sie_service.encode_text(embed_text, is_query=False)
+            if not emb:
+                emb = deterministic_local_embedding(embed_text, dim=256)
+            sku = SkuCatalog(
+                sku_code=sku_code,
+                name=str(line.get("name") or raw_name),
+                category="Supplier Restock",
+                pack_size=unit_label,
+                unit=unit_label,
+                unit_price=sell_price,
+                cost_price=unit_cost or round(sell_price * 0.84, 2),
+                stock_qty=qty,
+                aliases=[raw_name.lower()],
+                embedding=emb,
+            )
+            db.add(sku)
+            await db.flush()
         else:
-            sell_price = round(float(line.get("sell_price", 0.0) or 0.0), 2)
+            sell_price = requested_sell
 
         line_cost = round(unit_cost * qty, 2)
         line_retail = round(sell_price * qty, 2)

@@ -53,6 +53,7 @@ export default function SettingsPage() {
   const [message, setMessage] = useState<string | null>(null);
   const [ownerJid, setOwnerJid] = useState("");
   const [autoNotifyOwner, setAutoNotifyOwner] = useState(false);
+  const [autoReplyWa, setAutoReplyWa] = useState(true);
   const configInitializedRef = useRef(false);
   const ownerInitializedRef = useRef(false);
 
@@ -64,6 +65,7 @@ export default function SettingsPage() {
           .then((os) => {
             setOwnerJid(os.owner_whatsapp_jid || "");
             setAutoNotifyOwner(Boolean(os.auto_notify_owner_alerts));
+            setAutoReplyWa(os.auto_reply_whatsapp !== false);
             ownerInitializedRef.current = true;
           })
           .catch(() => {});
@@ -201,9 +203,11 @@ export default function SettingsPage() {
       const updated = await updateOwnerSettings({
         owner_whatsapp_jid: ownerJid,
         auto_notify_owner_alerts: autoNotifyOwner,
+        auto_reply_whatsapp: autoReplyWa,
       });
       setOwnerJid(updated.owner_whatsapp_jid);
       setAutoNotifyOwner(updated.auto_notify_owner_alerts);
+      setAutoReplyWa(updated.auto_reply_whatsapp);
       setMessage("Saved Owner WhatsApp Alert settings.");
     } catch {
       setMessage("Failed to save Owner WhatsApp settings.");
@@ -307,7 +311,7 @@ export default function SettingsPage() {
             </div>
             <p className="text-xs text-zinc-600">
               Enter your WhatsApp number with country code (no + or spaces, e.g.{" "}
-              <code>919820112233</code>), then type the code into WhatsApp → Linked Devices → Link
+              <code>91XXXXXXXXXX</code>), then type the code into WhatsApp → Linked Devices → Link
               with phone number.
             </p>
 
@@ -406,7 +410,7 @@ export default function SettingsPage() {
               type="text"
               value={allowlistInput}
               onChange={(e) => setAllowlistInput(e.target.value)}
-              placeholder="919820112233, 919765443322 (empty allows all 1:1 chats)"
+              placeholder="91XXXXXXXXXX, 91YYYYYYYYYY (empty allows all 1:1 chats)"
               className="touch-target w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-xs text-zinc-900"
             />
             <button
@@ -431,7 +435,7 @@ export default function SettingsPage() {
               type="text"
               value={ownerJid}
               onChange={(e) => setOwnerJid(e.target.value)}
-              placeholder="Owner WhatsApp number, e.g. 919820112233"
+              placeholder="Owner WhatsApp number, e.g. 91XXXXXXXXXX"
               className="touch-target flex-1 rounded-md border border-zinc-300 bg-white px-3 py-2 text-xs text-zinc-900"
             />
             <button
@@ -450,6 +454,14 @@ export default function SettingsPage() {
               onChange={(e) => setAutoNotifyOwner(e.target.checked)}
             />
             Automatically alert owner on WhatsApp whenever an incoming order hits low/out-of-stock
+          </label>
+          <label className="touch-target flex items-center gap-2 text-xs text-zinc-700">
+            <input
+              type="checkbox"
+              checked={autoReplyWa}
+              onChange={(e) => setAutoReplyWa(e.target.checked)}
+            />
+            Auto-reply on WhatsApp with itemized price quote &amp; guard check (stock/credit still wait for human approval)
           </label>
         </div>
       </div>
