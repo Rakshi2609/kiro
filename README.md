@@ -44,10 +44,10 @@ Built for **Infer-a-Thon (Superlinked × GeekRoom — Track 1: Agentic Businesse
      - Exports approved orders and committed purchase bills as Tally/Excel-ready CSVs (`/api/v1/export/orders.csv`, `/api/v1/export/purchase-bills.csv`).
 
 3. **`frontend/` (Next.js App Router + Tailwind CSS)**
-   - **`/` (Overview)**: Live environment telemetry, 4-format pipeline explorer, and today's summary snapshot.
-   - **`/desk` (Order Desk)**: 3-pane Command Center with live WhatsApp threads, Context Gatekeeper badges, SKU confidence bars, one-click candidate SKU resolution for ambiguous items, structured JSON payload, SIE Guard badge, Human Approval/Reject controls, and 6-Case Demo Launcher.
-   - **`/summary` (Daily Summary)**: Date/all-activity filter, Owner WhatsApp EOD Digest (copy or send via WhatsApp), format/language/AI telemetry breakdowns, chronological inbound feed, top requested SKUs, demand-driven stock & credit alerts, and Orders CSV export.
-   - **`/ledger` (Catalog, Credit & Restock)**: Buyer credit ledger with **Record Payment** settlement, internal **Owner Stock & Demand Alerts**, **Upload Purchase Bill & Estimate Cost** with inline SKU/qty/cost editing, and searchable SKU catalog with cost/margin visibility.
+   - **`/` (Overview)**: Full-bleed Vanta.js Waves hero with live telemetry, System Flow diagram, interactive WhatsApp-to-Order preview workbench, 6-case evaluation matrix, auto-advancing 5-stage runtime pipeline, and operational safeguards.
+   - **`/desk` (Order Desk)**: 3-pane Command Center with paginated buyer threads (7 per page), compact Demo Scenarios runner, Context Gatekeeper & collapsible trace bar, `Order Review | Raw JSON` tabs, sticky reply & approval dock, and floating toast notifications.
+   - **`/summary` (Daily Summary)**: Asymmetric operations cockpit with Owner WhatsApp EOD Digest, revenue & order-mix KPIs, proportional format/language telemetry bars, paginated inbound feed & top requested SKUs (7 per page), demand-driven stock & credit alerts, and Orders CSV export.
+   - **`/ledger` (Catalog, Credit & Restock)**: Asymmetric 7/5 workspace with **Upload Purchase Bill & Estimate Cost**, paginated searchable SKU catalog (7 per page), buyer credit ledger with **Record Payment** settlement, and internal **Stock & Demand Alerts**.
    - **`/settings` (WhatsApp Connect & Owner Alerts)**: QR Code / 8-digit Pairing Code WhatsApp linking, DB Session Vault inspection, Safe Mode allowlist, and Owner WhatsApp Alerts configuration.
 
 ## Quickstart
