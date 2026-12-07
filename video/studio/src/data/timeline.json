@@ -1,0 +1,1233 @@
+{
+  "voice": "en-IN-PrabhatNeural",
+  "fps": 30,
+  "introMs": 3200,
+  "outroMs": 3500,
+  "totalDurationMs": 93500,
+  "scenes": [
+    {
+      "id": "01_overview",
+      "title": "The B2B WhatsApp Order Problem",
+      "kicker": "INFER-A-THON · TRACK 1",
+      "narration": "Indian FMCG distributors lose hours every day retyping messy Hinglish texts, Marathi voice notes, handwritten chits, and PDF purchase orders from WhatsApp into ERP. Kiro OrderDesk automates the entire order desk, with human-in-the-loop safety.",
+      "audioSrc": "audio/01_overview.mp3",
+      "audioDurationMs": 18576,
+      "sceneDurationMs": 19276,
+      "startMs": 3200,
+      "captions": [
+        {
+          "text": "Indian",
+          "startMs": 98,
+          "endMs": 507,
+          "timestampMs": 303,
+          "confidence": 1
+        },
+        {
+          "text": " FMCG",
+          "startMs": 531,
+          "endMs": 1240,
+          "timestampMs": 886,
+          "confidence": 1
+        },
+        {
+          "text": " distributors",
+          "startMs": 1240,
+          "endMs": 2093,
+          "timestampMs": 1667,
+          "confidence": 1
+        },
+        {
+          "text": " lose",
+          "startMs": 2093,
+          "endMs": 2574,
+          "timestampMs": 2334,
+          "confidence": 1
+        },
+        {
+          "text": " hours",
+          "startMs": 2598,
+          "endMs": 2971,
+          "timestampMs": 2785,
+          "confidence": 1
+        },
+        {
+          "text": " every",
+          "startMs": 2995,
+          "endMs": 3343,
+          "timestampMs": 3169,
+          "confidence": 1
+        },
+        {
+          "text": " day",
+          "startMs": 3343,
+          "endMs": 3560,
+          "timestampMs": 3452,
+          "confidence": 1
+        },
+        {
+          "text": " retyping",
+          "startMs": 3560,
+          "endMs": 4185,
+          "timestampMs": 3873,
+          "confidence": 1
+        },
+        {
+          "text": " messy",
+          "startMs": 4185,
+          "endMs": 4617,
+          "timestampMs": 4401,
+          "confidence": 1
+        },
+        {
+          "text": " Hinglish",
+          "startMs": 4617,
+          "endMs": 5122,
+          "timestampMs": 4870,
+          "confidence": 1
+        },
+        {
+          "text": " texts,",
+          "startMs": 5122,
+          "endMs": 5675,
+          "timestampMs": 5399,
+          "confidence": 1
+        },
+        {
+          "text": " Marathi",
+          "startMs": 5807,
+          "endMs": 6264,
+          "timestampMs": 6036,
+          "confidence": 1
+        },
+        {
+          "text": " voice",
+          "startMs": 6264,
+          "endMs": 6601,
+          "timestampMs": 6433,
+          "confidence": 1
+        },
+        {
+          "text": " notes,",
+          "startMs": 6601,
+          "endMs": 7106,
+          "timestampMs": 6854,
+          "confidence": 1
+        },
+        {
+          "text": " handwritten",
+          "startMs": 7238,
+          "endMs": 7802,
+          "timestampMs": 7520,
+          "confidence": 1
+        },
+        {
+          "text": " chits,",
+          "startMs": 7802,
+          "endMs": 8199,
+          "timestampMs": 8001,
+          "confidence": 1
+        },
+        {
+          "text": " and",
+          "startMs": 8295,
+          "endMs": 8512,
+          "timestampMs": 8404,
+          "confidence": 1
+        },
+        {
+          "text": " PDF",
+          "startMs": 8512,
+          "endMs": 9016,
+          "timestampMs": 8764,
+          "confidence": 1
+        },
+        {
+          "text": " purchase",
+          "startMs": 9016,
+          "endMs": 9581,
+          "timestampMs": 9299,
+          "confidence": 1
+        },
+        {
+          "text": " orders",
+          "startMs": 9605,
+          "endMs": 10146,
+          "timestampMs": 9876,
+          "confidence": 1
+        },
+        {
+          "text": " from",
+          "startMs": 10146,
+          "endMs": 10435,
+          "timestampMs": 10291,
+          "confidence": 1
+        },
+        {
+          "text": " WhatsApp",
+          "startMs": 10435,
+          "endMs": 11012,
+          "timestampMs": 10724,
+          "confidence": 1
+        },
+        {
+          "text": " into",
+          "startMs": 11012,
+          "endMs": 11360,
+          "timestampMs": 11186,
+          "confidence": 1
+        },
+        {
+          "text": " ERP.",
+          "startMs": 11372,
+          "endMs": 11961,
+          "timestampMs": 11667,
+          "confidence": 1
+        },
+        {
+          "text": " Kiro",
+          "startMs": 12764,
+          "endMs": 13137,
+          "timestampMs": 12951,
+          "confidence": 1
+        },
+        {
+          "text": " OrderDesk",
+          "startMs": 13149,
+          "endMs": 13750,
+          "timestampMs": 13450,
+          "confidence": 1
+        },
+        {
+          "text": " automates",
+          "startMs": 13750,
+          "endMs": 14315,
+          "timestampMs": 14033,
+          "confidence": 1
+        },
+        {
+          "text": " the",
+          "startMs": 14315,
+          "endMs": 14495,
+          "timestampMs": 14405,
+          "confidence": 1
+        },
+        {
+          "text": " entire",
+          "startMs": 14495,
+          "endMs": 15084,
+          "timestampMs": 14790,
+          "confidence": 1
+        },
+        {
+          "text": " order",
+          "startMs": 15108,
+          "endMs": 15457,
+          "timestampMs": 15283,
+          "confidence": 1
+        },
+        {
+          "text": " desk,",
+          "startMs": 15457,
+          "endMs": 15866,
+          "timestampMs": 15662,
+          "confidence": 1
+        },
+        {
+          "text": " with",
+          "startMs": 16142,
+          "endMs": 16346,
+          "timestampMs": 16244,
+          "confidence": 1
+        },
+        {
+          "text": " human-in-the-loop",
+          "startMs": 16346,
+          "endMs": 17163,
+          "timestampMs": 16755,
+          "confidence": 1
+        },
+        {
+          "text": " safety.",
+          "startMs": 17163,
+          "endMs": 17692,
+          "timestampMs": 17428,
+          "confidence": 1
+        }
+      ]
+    },
+    {
+      "id": "02_desk_orders",
+      "title": "Confidence-Gated SKU Matching & Guard",
+      "kicker": "ORDER DESK · SIE + GEMINI",
+      "narration": "In the Order Desk command center, Superlinked Inference Engine and Gemini Decision 1 route threads and match chaotic items like Maggi 12 wala box to exact SKUs. When an order is ambiguous, like 20 atta aur 5 cold drink, Kiro refuses to guess and prompts the buyer for clarification.",
+      "audioSrc": "audio/02_desk_orders.mp3",
+      "audioDurationMs": 22200,
+      "sceneDurationMs": 22900,
+      "startMs": 22476,
+      "captions": [
+        {
+          "text": "In",
+          "startMs": 98,
+          "endMs": 218,
+          "timestampMs": 158,
+          "confidence": 1
+        },
+        {
+          "text": " the",
+          "startMs": 218,
+          "endMs": 398,
+          "timestampMs": 308,
+          "confidence": 1
+        },
+        {
+          "text": " Order",
+          "startMs": 411,
+          "endMs": 783,
+          "timestampMs": 597,
+          "confidence": 1
+        },
+        {
+          "text": " Desk",
+          "startMs": 783,
+          "endMs": 1096,
+          "timestampMs": 940,
+          "confidence": 1
+        },
+        {
+          "text": " command",
+          "startMs": 1096,
+          "endMs": 1504,
+          "timestampMs": 1300,
+          "confidence": 1
+        },
+        {
+          "text": " center,",
+          "startMs": 1504,
+          "endMs": 2057,
+          "timestampMs": 1781,
+          "confidence": 1
+        },
+        {
+          "text": " Superlinked",
+          "startMs": 2370,
+          "endMs": 3055,
+          "timestampMs": 2713,
+          "confidence": 1
+        },
+        {
+          "text": " Inference",
+          "startMs": 3079,
+          "endMs": 3668,
+          "timestampMs": 3374,
+          "confidence": 1
+        },
+        {
+          "text": " Engine",
+          "startMs": 3704,
+          "endMs": 4173,
+          "timestampMs": 3939,
+          "confidence": 1
+        },
+        {
+          "text": " and",
+          "startMs": 4245,
+          "endMs": 4473,
+          "timestampMs": 4359,
+          "confidence": 1
+        },
+        {
+          "text": " Gemini",
+          "startMs": 4473,
+          "endMs": 4966,
+          "timestampMs": 4720,
+          "confidence": 1
+        },
+        {
+          "text": " Decision",
+          "startMs": 4966,
+          "endMs": 5507,
+          "timestampMs": 5237,
+          "confidence": 1
+        },
+        {
+          "text": " 1",
+          "startMs": 5507,
+          "endMs": 5807,
+          "timestampMs": 5657,
+          "confidence": 1
+        },
+        {
+          "text": " route",
+          "startMs": 5807,
+          "endMs": 6180,
+          "timestampMs": 5994,
+          "confidence": 1
+        },
+        {
+          "text": " threads",
+          "startMs": 6180,
+          "endMs": 6697,
+          "timestampMs": 6439,
+          "confidence": 1
+        },
+        {
+          "text": " and",
+          "startMs": 6733,
+          "endMs": 6961,
+          "timestampMs": 6847,
+          "confidence": 1
+        },
+        {
+          "text": " match",
+          "startMs": 6961,
+          "endMs": 7346,
+          "timestampMs": 7154,
+          "confidence": 1
+        },
+        {
+          "text": " chaotic",
+          "startMs": 7346,
+          "endMs": 7838,
+          "timestampMs": 7592,
+          "confidence": 1
+        },
+        {
+          "text": " items",
+          "startMs": 7838,
+          "endMs": 8307,
+          "timestampMs": 8073,
+          "confidence": 1
+        },
+        {
+          "text": " like",
+          "startMs": 8307,
+          "endMs": 8668,
+          "timestampMs": 8488,
+          "confidence": 1
+        },
+        {
+          "text": " Maggi",
+          "startMs": 8668,
+          "endMs": 9101,
+          "timestampMs": 8885,
+          "confidence": 1
+        },
+        {
+          "text": " 12",
+          "startMs": 9101,
+          "endMs": 9509,
+          "timestampMs": 9305,
+          "confidence": 1
+        },
+        {
+          "text": " wala",
+          "startMs": 9509,
+          "endMs": 9834,
+          "timestampMs": 9672,
+          "confidence": 1
+        },
+        {
+          "text": " box",
+          "startMs": 9834,
+          "endMs": 10266,
+          "timestampMs": 10050,
+          "confidence": 1
+        },
+        {
+          "text": " to",
+          "startMs": 10266,
+          "endMs": 10363,
+          "timestampMs": 10315,
+          "confidence": 1
+        },
+        {
+          "text": " exact",
+          "startMs": 10363,
+          "endMs": 10856,
+          "timestampMs": 10610,
+          "confidence": 1
+        },
+        {
+          "text": " SKUs.",
+          "startMs": 10867,
+          "endMs": 11588,
+          "timestampMs": 11228,
+          "confidence": 1
+        },
+        {
+          "text": " When",
+          "startMs": 12368,
+          "endMs": 12656,
+          "timestampMs": 12512,
+          "confidence": 1
+        },
+        {
+          "text": " an",
+          "startMs": 12668,
+          "endMs": 12896,
+          "timestampMs": 12782,
+          "confidence": 1
+        },
+        {
+          "text": " order",
+          "startMs": 12921,
+          "endMs": 13366,
+          "timestampMs": 13144,
+          "confidence": 1
+        },
+        {
+          "text": " is",
+          "startMs": 13401,
+          "endMs": 13653,
+          "timestampMs": 13527,
+          "confidence": 1
+        },
+        {
+          "text": " ambiguous,",
+          "startMs": 13654,
+          "endMs": 14399,
+          "timestampMs": 14027,
+          "confidence": 1
+        },
+        {
+          "text": " like",
+          "startMs": 14700,
+          "endMs": 15048,
+          "timestampMs": 14874,
+          "confidence": 1
+        },
+        {
+          "text": " 20",
+          "startMs": 15048,
+          "endMs": 15397,
+          "timestampMs": 15223,
+          "confidence": 1
+        },
+        {
+          "text": " atta",
+          "startMs": 15397,
+          "endMs": 15878,
+          "timestampMs": 15638,
+          "confidence": 1
+        },
+        {
+          "text": " aur",
+          "startMs": 15962,
+          "endMs": 16142,
+          "timestampMs": 16052,
+          "confidence": 1
+        },
+        {
+          "text": " 5",
+          "startMs": 16142,
+          "endMs": 16538,
+          "timestampMs": 16340,
+          "confidence": 1
+        },
+        {
+          "text": " cold",
+          "startMs": 16538,
+          "endMs": 16923,
+          "timestampMs": 16731,
+          "confidence": 1
+        },
+        {
+          "text": " drink,",
+          "startMs": 16923,
+          "endMs": 17344,
+          "timestampMs": 17134,
+          "confidence": 1
+        },
+        {
+          "text": " Kiro",
+          "startMs": 17632,
+          "endMs": 17945,
+          "timestampMs": 17789,
+          "confidence": 1
+        },
+        {
+          "text": " refuses",
+          "startMs": 17945,
+          "endMs": 18570,
+          "timestampMs": 18258,
+          "confidence": 1
+        },
+        {
+          "text": " to",
+          "startMs": 18570,
+          "endMs": 18642,
+          "timestampMs": 18606,
+          "confidence": 1
+        },
+        {
+          "text": " guess",
+          "startMs": 18642,
+          "endMs": 19039,
+          "timestampMs": 18841,
+          "confidence": 1
+        },
+        {
+          "text": " and",
+          "startMs": 19051,
+          "endMs": 19255,
+          "timestampMs": 19153,
+          "confidence": 1
+        },
+        {
+          "text": " prompts",
+          "startMs": 19255,
+          "endMs": 19712,
+          "timestampMs": 19484,
+          "confidence": 1
+        },
+        {
+          "text": " the",
+          "startMs": 19712,
+          "endMs": 19832,
+          "timestampMs": 19772,
+          "confidence": 1
+        },
+        {
+          "text": " buyer",
+          "startMs": 19832,
+          "endMs": 20240,
+          "timestampMs": 20036,
+          "confidence": 1
+        },
+        {
+          "text": " for",
+          "startMs": 20240,
+          "endMs": 20505,
+          "timestampMs": 20373,
+          "confidence": 1
+        },
+        {
+          "text": " clarification.",
+          "startMs": 20505,
+          "endMs": 21334,
+          "timestampMs": 20920,
+          "confidence": 1
+        }
+      ]
+    },
+    {
+      "id": "03_credit_ledger",
+      "title": "Credit Limits & Supplier Bill Restock",
+      "kicker": "LEDGER · CREDIT & MARGINS",
+      "narration": "Every order is checked against live inventory and buyer credit limits. When Ayushi S Store submits a sixty-four thousand rupee order with only forty-five thousand available, Kiro holds it automatically. In the Ledger, operators review draft supplier bills, estimate margins, and unlock held orders once payment arrives.",
+      "audioSrc": "audio/03_credit_ledger.mp3",
+      "audioDurationMs": 23472,
+      "sceneDurationMs": 24172,
+      "startMs": 45376,
+      "captions": [
+        {
+          "text": "Every",
+          "startMs": 98,
+          "endMs": 471,
+          "timestampMs": 285,
+          "confidence": 1
+        },
+        {
+          "text": " order",
+          "startMs": 471,
+          "endMs": 928,
+          "timestampMs": 700,
+          "confidence": 1
+        },
+        {
+          "text": " is",
+          "startMs": 963,
+          "endMs": 1216,
+          "timestampMs": 1090,
+          "confidence": 1
+        },
+        {
+          "text": " checked",
+          "startMs": 1216,
+          "endMs": 1625,
+          "timestampMs": 1421,
+          "confidence": 1
+        },
+        {
+          "text": " against",
+          "startMs": 1637,
+          "endMs": 2105,
+          "timestampMs": 1871,
+          "confidence": 1
+        },
+        {
+          "text": " live",
+          "startMs": 2105,
+          "endMs": 2526,
+          "timestampMs": 2316,
+          "confidence": 1
+        },
+        {
+          "text": " inventory",
+          "startMs": 2538,
+          "endMs": 3223,
+          "timestampMs": 2881,
+          "confidence": 1
+        },
+        {
+          "text": " and",
+          "startMs": 3319,
+          "endMs": 3536,
+          "timestampMs": 3428,
+          "confidence": 1
+        },
+        {
+          "text": " buyer",
+          "startMs": 3536,
+          "endMs": 3908,
+          "timestampMs": 3722,
+          "confidence": 1
+        },
+        {
+          "text": " credit",
+          "startMs": 3908,
+          "endMs": 4257,
+          "timestampMs": 4083,
+          "confidence": 1
+        },
+        {
+          "text": " limits.",
+          "startMs": 4257,
+          "endMs": 4822,
+          "timestampMs": 4540,
+          "confidence": 1
+        },
+        {
+          "text": " When",
+          "startMs": 5601,
+          "endMs": 5901,
+          "timestampMs": 5751,
+          "confidence": 1
+        },
+        {
+          "text": " Ayushi",
+          "startMs": 5926,
+          "endMs": 6455,
+          "timestampMs": 6191,
+          "confidence": 1
+        },
+        {
+          "text": " S",
+          "startMs": 6478,
+          "endMs": 6779,
+          "timestampMs": 6629,
+          "confidence": 1
+        },
+        {
+          "text": " Store",
+          "startMs": 6779,
+          "endMs": 7103,
+          "timestampMs": 6941,
+          "confidence": 1
+        },
+        {
+          "text": " submits",
+          "startMs": 7103,
+          "endMs": 7692,
+          "timestampMs": 7398,
+          "confidence": 1
+        },
+        {
+          "text": " a",
+          "startMs": 7692,
+          "endMs": 7788,
+          "timestampMs": 7740,
+          "confidence": 1
+        },
+        {
+          "text": " sixty-four",
+          "startMs": 7788,
+          "endMs": 8486,
+          "timestampMs": 8137,
+          "confidence": 1
+        },
+        {
+          "text": " thousand",
+          "startMs": 8486,
+          "endMs": 8930,
+          "timestampMs": 8708,
+          "confidence": 1
+        },
+        {
+          "text": " rupee",
+          "startMs": 8930,
+          "endMs": 9266,
+          "timestampMs": 9098,
+          "confidence": 1
+        },
+        {
+          "text": " order",
+          "startMs": 9279,
+          "endMs": 9700,
+          "timestampMs": 9490,
+          "confidence": 1
+        },
+        {
+          "text": " with",
+          "startMs": 9700,
+          "endMs": 10000,
+          "timestampMs": 9850,
+          "confidence": 1
+        },
+        {
+          "text": " only",
+          "startMs": 10036,
+          "endMs": 10397,
+          "timestampMs": 10217,
+          "confidence": 1
+        },
+        {
+          "text": " forty-five",
+          "startMs": 10397,
+          "endMs": 11046,
+          "timestampMs": 10722,
+          "confidence": 1
+        },
+        {
+          "text": " thousand",
+          "startMs": 11046,
+          "endMs": 11454,
+          "timestampMs": 11250,
+          "confidence": 1
+        },
+        {
+          "text": " available,",
+          "startMs": 11454,
+          "endMs": 12103,
+          "timestampMs": 11779,
+          "confidence": 1
+        },
+        {
+          "text": " Kiro",
+          "startMs": 12260,
+          "endMs": 12560,
+          "timestampMs": 12410,
+          "confidence": 1
+        },
+        {
+          "text": " holds",
+          "startMs": 12560,
+          "endMs": 12969,
+          "timestampMs": 12765,
+          "confidence": 1
+        },
+        {
+          "text": " it",
+          "startMs": 12969,
+          "endMs": 13149,
+          "timestampMs": 13059,
+          "confidence": 1
+        },
+        {
+          "text": " automatically.",
+          "startMs": 13149,
+          "endMs": 13918,
+          "timestampMs": 13534,
+          "confidence": 1
+        },
+        {
+          "text": " In",
+          "startMs": 14724,
+          "endMs": 14820,
+          "timestampMs": 14772,
+          "confidence": 1
+        },
+        {
+          "text": " the",
+          "startMs": 14820,
+          "endMs": 14940,
+          "timestampMs": 14880,
+          "confidence": 1
+        },
+        {
+          "text": " Ledger,",
+          "startMs": 14940,
+          "endMs": 15469,
+          "timestampMs": 15205,
+          "confidence": 1
+        },
+        {
+          "text": " operators",
+          "startMs": 15673,
+          "endMs": 16406,
+          "timestampMs": 16040,
+          "confidence": 1
+        },
+        {
+          "text": " review",
+          "startMs": 16406,
+          "endMs": 16779,
+          "timestampMs": 16593,
+          "confidence": 1
+        },
+        {
+          "text": " draft",
+          "startMs": 16779,
+          "endMs": 17176,
+          "timestampMs": 16978,
+          "confidence": 1
+        },
+        {
+          "text": " supplier",
+          "startMs": 17176,
+          "endMs": 17716,
+          "timestampMs": 17446,
+          "confidence": 1
+        },
+        {
+          "text": " bills,",
+          "startMs": 17716,
+          "endMs": 18173,
+          "timestampMs": 17945,
+          "confidence": 1
+        },
+        {
+          "text": " estimate",
+          "startMs": 18365,
+          "endMs": 18822,
+          "timestampMs": 18594,
+          "confidence": 1
+        },
+        {
+          "text": " margins,",
+          "startMs": 18822,
+          "endMs": 19507,
+          "timestampMs": 19165,
+          "confidence": 1
+        },
+        {
+          "text": " and",
+          "startMs": 19603,
+          "endMs": 19891,
+          "timestampMs": 19747,
+          "confidence": 1
+        },
+        {
+          "text": " unlock",
+          "startMs": 19892,
+          "endMs": 20361,
+          "timestampMs": 20127,
+          "confidence": 1
+        },
+        {
+          "text": " held",
+          "startMs": 20361,
+          "endMs": 20746,
+          "timestampMs": 20554,
+          "confidence": 1
+        },
+        {
+          "text": " orders",
+          "startMs": 20769,
+          "endMs": 21298,
+          "timestampMs": 21034,
+          "confidence": 1
+        },
+        {
+          "text": " once",
+          "startMs": 21298,
+          "endMs": 21683,
+          "timestampMs": 21491,
+          "confidence": 1
+        },
+        {
+          "text": " payment",
+          "startMs": 21683,
+          "endMs": 22139,
+          "timestampMs": 21911,
+          "confidence": 1
+        },
+        {
+          "text": " arrives.",
+          "startMs": 22139,
+          "endMs": 22644,
+          "timestampMs": 22392,
+          "confidence": 1
+        }
+      ]
+    },
+    {
+      "id": "04_summary_settings",
+      "title": "EOD Owner Digest & WhatsApp Vault",
+      "kicker": "SUMMARY · WHATSAPP GATEWAY",
+      "narration": "At end of day, the Daily Summary delivers revenue mix, demand alerts, Tally-ready CSV exports, and a one-click WhatsApp owner digest, backed by persistent Baileys sessions in SQLite or pgvector. Kiro OrderDesk: zero missed orders, zero blind guesses.",
+      "audioSrc": "audio/04_summary_settings.mp3",
+      "audioDurationMs": 19752,
+      "sceneDurationMs": 20452,
+      "startMs": 69548,
+      "captions": [
+        {
+          "text": "At",
+          "startMs": 98,
+          "endMs": 362,
+          "timestampMs": 230,
+          "confidence": 1
+        },
+        {
+          "text": " end",
+          "startMs": 387,
+          "endMs": 579,
+          "timestampMs": 483,
+          "confidence": 1
+        },
+        {
+          "text": " of",
+          "startMs": 579,
+          "endMs": 759,
+          "timestampMs": 669,
+          "confidence": 1
+        },
+        {
+          "text": " day,",
+          "startMs": 759,
+          "endMs": 1095,
+          "timestampMs": 927,
+          "confidence": 1
+        },
+        {
+          "text": " the",
+          "startMs": 1360,
+          "endMs": 1504,
+          "timestampMs": 1432,
+          "confidence": 1
+        },
+        {
+          "text": " Daily",
+          "startMs": 1504,
+          "endMs": 1877,
+          "timestampMs": 1691,
+          "confidence": 1
+        },
+        {
+          "text": " Summary",
+          "startMs": 1877,
+          "endMs": 2334,
+          "timestampMs": 2106,
+          "confidence": 1
+        },
+        {
+          "text": " delivers",
+          "startMs": 2334,
+          "endMs": 3007,
+          "timestampMs": 2671,
+          "confidence": 1
+        },
+        {
+          "text": " revenue",
+          "startMs": 3007,
+          "endMs": 3427,
+          "timestampMs": 3217,
+          "confidence": 1
+        },
+        {
+          "text": " mix,",
+          "startMs": 3427,
+          "endMs": 3860,
+          "timestampMs": 3644,
+          "confidence": 1
+        },
+        {
+          "text": " demand",
+          "startMs": 4076,
+          "endMs": 4581,
+          "timestampMs": 4329,
+          "confidence": 1
+        },
+        {
+          "text": " alerts,",
+          "startMs": 4593,
+          "endMs": 5182,
+          "timestampMs": 4888,
+          "confidence": 1
+        },
+        {
+          "text": " Tally-ready",
+          "startMs": 5399,
+          "endMs": 5915,
+          "timestampMs": 5657,
+          "confidence": 1
+        },
+        {
+          "text": " CSV",
+          "startMs": 5915,
+          "endMs": 6552,
+          "timestampMs": 6234,
+          "confidence": 1
+        },
+        {
+          "text": " exports,",
+          "startMs": 6552,
+          "endMs": 7237,
+          "timestampMs": 6895,
+          "confidence": 1
+        },
+        {
+          "text": " and",
+          "startMs": 7334,
+          "endMs": 7526,
+          "timestampMs": 7430,
+          "confidence": 1
+        },
+        {
+          "text": " a",
+          "startMs": 7526,
+          "endMs": 7586,
+          "timestampMs": 7550,
+          "confidence": 1
+        },
+        {
+          "text": " one-click",
+          "startMs": 7574,
+          "endMs": 8079,
+          "timestampMs": 7827,
+          "confidence": 1
+        },
+        {
+          "text": " WhatsApp",
+          "startMs": 8079,
+          "endMs": 8728,
+          "timestampMs": 8404,
+          "confidence": 1
+        },
+        {
+          "text": " owner",
+          "startMs": 8728,
+          "endMs": 9016,
+          "timestampMs": 8872,
+          "confidence": 1
+        },
+        {
+          "text": " digest,",
+          "startMs": 9016,
+          "endMs": 9593,
+          "timestampMs": 9305,
+          "confidence": 1
+        },
+        {
+          "text": " backed",
+          "startMs": 9774,
+          "endMs": 10122,
+          "timestampMs": 9948,
+          "confidence": 1
+        },
+        {
+          "text": " by",
+          "startMs": 10122,
+          "endMs": 10363,
+          "timestampMs": 10243,
+          "confidence": 1
+        },
+        {
+          "text": " persistent",
+          "startMs": 10363,
+          "endMs": 11060,
+          "timestampMs": 10712,
+          "confidence": 1
+        },
+        {
+          "text": " Baileys",
+          "startMs": 11060,
+          "endMs": 11637,
+          "timestampMs": 11349,
+          "confidence": 1
+        },
+        {
+          "text": " sessions",
+          "startMs": 11637,
+          "endMs": 12214,
+          "timestampMs": 11926,
+          "confidence": 1
+        },
+        {
+          "text": " in",
+          "startMs": 12226,
+          "endMs": 12430,
+          "timestampMs": 12328,
+          "confidence": 1
+        },
+        {
+          "text": " SQLite",
+          "startMs": 12454,
+          "endMs": 13151,
+          "timestampMs": 12803,
+          "confidence": 1
+        },
+        {
+          "text": " or",
+          "startMs": 13175,
+          "endMs": 13367,
+          "timestampMs": 13271,
+          "confidence": 1
+        },
+        {
+          "text": " pgvector.",
+          "startMs": 13367,
+          "endMs": 14148,
+          "timestampMs": 13758,
+          "confidence": 1
+        },
+        {
+          "text": " Kiro",
+          "startMs": 14952,
+          "endMs": 15325,
+          "timestampMs": 15139,
+          "confidence": 1
+        },
+        {
+          "text": " OrderDesk:",
+          "startMs": 15337,
+          "endMs": 16010,
+          "timestampMs": 15674,
+          "confidence": 1
+        },
+        {
+          "text": " zero",
+          "startMs": 16142,
+          "endMs": 16502,
+          "timestampMs": 16322,
+          "confidence": 1
+        },
+        {
+          "text": " missed",
+          "startMs": 16502,
+          "endMs": 16838,
+          "timestampMs": 16670,
+          "confidence": 1
+        },
+        {
+          "text": " orders,",
+          "startMs": 16851,
+          "endMs": 17404,
+          "timestampMs": 17128,
+          "confidence": 1
+        },
+        {
+          "text": " zero",
+          "startMs": 17608,
+          "endMs": 17945,
+          "timestampMs": 17777,
+          "confidence": 1
+        },
+        {
+          "text": " blind",
+          "startMs": 17945,
+          "endMs": 18365,
+          "timestampMs": 18155,
+          "confidence": 1
+        },
+        {
+          "text": " guesses.",
+          "startMs": 18365,
+          "endMs": 18894,
+          "timestampMs": 18630,
+          "confidence": 1
+        }
+      ]
+    }
+  ]
+}

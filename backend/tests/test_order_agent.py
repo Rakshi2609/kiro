@@ -405,3 +405,25 @@ async def test_payment_release_candidate_resolution_exports_and_vision_utils():
         summary_res = await client.get("/api/v1/daily-summary?scope=all")
         assert summary_res.status_code == 200
         assert summary_res.json()["metrics"]["approved_value"] >= (4 * 235.0) + (2 * 430.0)
+
+
+def test_offline_parse_order_hinglish_phrases():
+    from app.services.gemini_client import GeminiService
+
+    svc = GeminiService()
+    assert svc._offline_parse_order("50 Maggi 48 peti bhej do")["items"] == [
+        {"raw_name": "Maggi 48", "qty": 50, "unit": "peti"}
+    ]
+    assert svc._offline_parse_order("do peti Maggi bhej do")["items"] == [
+        {"raw_name": "Maggi", "qty": 2, "unit": "peti"}
+    ]
+    assert svc._offline_parse_order("10 bag Daawat Basmati 5kg please")["items"] == [
+        {"raw_name": "Daawat Basmati 5kg", "qty": 10, "unit": "bag"}
+    ]
+    assert svc._offline_parse_order("20 Daawat Basmati 5kg kal subah bhej do")["items"] == [
+        {"raw_name": "Daawat Basmati 5kg", "qty": 20, "unit": "unit"}
+    ]
+    assert svc._offline_parse_order("4 atta aur 2 cold drink dena")["items"] == [
+        {"raw_name": "atta", "qty": 4, "unit": "unit"},
+        {"raw_name": "cold drink", "qty": 2, "unit": "unit"},
+    ]

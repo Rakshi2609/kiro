@@ -36,6 +36,10 @@ class Settings(BaseSettings):
     kiro_api_key: str = ""
     kiro_endpoint_url: str = ""
 
+    # Fireworks AI (sk-ft prefix)
+    fireworks_api_key: str = ""
+    fireworks_base_url: str = "https://api.fireworks.ai"
+
     # Fallback mode when API keys are not yet configured
     demo_fallback_mode: bool = True
     auto_seed_demo_data: bool = False

@@ -2,6 +2,7 @@ import base64
 import binascii
 import csv
 import io
+import json
 from pathlib import Path
 from typing import Any, Optional
 import httpx
@@ -922,11 +923,36 @@ async def list_wa_auth_keys(session_id: str, db: AsyncSession = Depends(get_db))
     )
     rows = res.scalars().all()
     creds_row = next((r for r in rows if r.auth_key == "creds"), None)
+    creds_preview: str | None = None
+    if creds_row:
+        try:
+            parsed = json.loads(creds_row.auth_value)
+            if isinstance(parsed, dict):
+                secret_keys = {
+                    "noiseKey",
+                    "pairingEphemeralKeyPair",
+                    "signedIdentityKey",
+                    "signedPreKey",
+                    "advSecretKey",
+                }
+                safe = {
+                    k: (
+                        "[REDACTED]"
+                        if k in secret_keys or (isinstance(v, dict) and "private" in v)
+                        else v
+                    )
+                    for k, v in parsed.items()
+                }
+                creds_preview = json.dumps(safe)[:140] + "..."
+            else:
+                creds_preview = "[REDACTED]"
+        except Exception:
+            creds_preview = "[REDACTED]"
     return {
         "session_id": session_id,
         "key_count": len(rows),
         "has_creds": creds_row is not None,
-        "creds_preview": (creds_row.auth_value[:140] + "...") if creds_row else None,
+        "creds_preview": creds_preview,
         "keys": [r.auth_key for r in rows[:30]],
     }
 

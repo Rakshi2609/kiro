@@ -3,7 +3,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
-  AlertTriangle,
   ArrowRight,
   BarChart3,
   Check,
@@ -99,6 +98,8 @@ export default function DailySummaryPage() {
   const [digestStatus, setDigestStatus] = useState<string | null>(null);
   const [feedPage, setFeedPage] = useState(1);
   const [skuPage, setSkuPage] = useState(1);
+  const [actionFilter, setActionFilter] = useState<"all" | "hold" | "approve" | "clarify">("all");
+  const [actionPage, setActionPage] = useState(1);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -129,12 +130,54 @@ export default function DailySummaryPage() {
   useEffect(() => {
     setFeedPage(1);
     setSkuPage(1);
+    setActionPage(1);
   }, [selectedDate, scope]);
 
+  const m = summary?.metrics;
+  const b = summary?.breakdowns;
+  const alerts = summary?.alerts;
   const incomingFeed = summary?.incoming_feed || [];
   const pagedFeed = incomingFeed.slice((feedPage - 1) * 7, feedPage * 7);
   const topSkus = summary?.top_skus || [];
   const pagedTopSkus = topSkus.slice((skuPage - 1) * 7, skuPage * 7);
+
+  const creditHoldItems = (alerts?.credit_holds || []).map((ch) => ({
+    kind: "hold" as const,
+    order_id: ch.order_id,
+    thread_id: ch.thread_id,
+    business_name: ch.business_name,
+    amount: ch.total_amount,
+    detail: ch.rule_explanation,
+    cta: "Review",
+  }));
+  const pendingApprovalItems = (alerts?.pending_approvals || []).map((pa) => ({
+    kind: "approve" as const,
+    order_id: pa.order_id,
+    thread_id: pa.thread_id,
+    business_name: pa.business_name,
+    amount: pa.total_amount,
+    detail: "Ready for confirmation & dispatch",
+    cta: "Confirm",
+  }));
+  const clarificationItems = (alerts?.clarifications_open || []).map((cl) => ({
+    kind: "clarify" as const,
+    order_id: cl.order_id,
+    thread_id: cl.thread_id,
+    business_name: cl.business_name,
+    amount: 0,
+    detail:
+      cl.clarifications.length > 0
+        ? cl.clarifications[0]
+        : "Awaiting item/quantity details from buyer",
+    cta: "Open",
+  }));
+
+  const allPendingActions = [...creditHoldItems, ...pendingApprovalItems, ...clarificationItems];
+  const filteredActions =
+    actionFilter === "all"
+      ? allPendingActions
+      : allPendingActions.filter((a) => a.kind === actionFilter);
+  const pagedActions = filteredActions.slice((actionPage - 1) * 4, actionPage * 4);
 
   const copyDigest = async () => {
     if (!summary?.eod_digest) return;
@@ -165,15 +208,11 @@ export default function DailySummaryPage() {
     }
   };
 
-  const m = summary?.metrics;
-  const b = summary?.breakdowns;
-  const alerts = summary?.alerts;
-
   return (
-    <div className="min-h-dvh bg-[#F7F6F2] pb-24 text-[#161816] md:pb-12">
+    <div className="min-h-dvh overflow-x-hidden bg-[#F7F6F2] pb-24 text-[#161816] md:pb-12">
       <AppHeader health={health} onRefresh={loadData} />
 
-      <div className="w-full space-y-6 px-5 py-7 text-left sm:px-8 lg:px-12">
+      <div className="mx-auto w-full max-w-[1440px] space-y-6 px-4 py-7 text-left sm:px-6 lg:px-10">
         {/* Header & Date / Scope Controls */}
         <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#E2DFD7] pb-5">
           <div>
@@ -235,7 +274,7 @@ export default function DailySummaryPage() {
         {/* TOP ASYMMETRIC BAND: KPIs & Telemetry (7 cols) + Owner EOD Digest (5 cols) */}
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-stretch">
           {/* LEFT 7 COLS: KPIs + Visual Breakdowns */}
-          <div className="space-y-4 lg:col-span-7">
+          <div className="min-w-0 space-y-4 lg:col-span-7">
             {/* Primary Revenue & Volume Row */}
             <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
               {/* Featured Dark Pine Revenue Card */}
@@ -453,7 +492,7 @@ export default function DailySummaryPage() {
           </div>
 
           {/* RIGHT 5 COLS: Docked Owner WhatsApp EOD Digest */}
-          <section className="flex h-full flex-col justify-between space-y-3 rounded-xl border border-[#E2DFD7] bg-white p-5 lg:col-span-5">
+          <section className="flex h-full min-w-0 flex-col justify-between space-y-3 rounded-xl border border-[#E2DFD7] bg-white p-5 lg:col-span-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <span className="font-mono text-xs font-bold uppercase tracking-wider text-[#161816]">
@@ -515,9 +554,9 @@ export default function DailySummaryPage() {
         </div>
 
         {/* MIDDLE ASYMMETRIC BAND: Inbound Feed (8 cols) + Pending & Credit Risk (4 cols) */}
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-stretch">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
           {/* LEFT 8 COLS: What Came In Today */}
-          <section className="flex h-full flex-col overflow-hidden rounded-xl border border-[#E2DFD7] bg-white lg:col-span-8">
+          <section className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-[#E2DFD7] bg-white lg:col-span-8">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2DFD7] px-5 py-4">
                 <div>
                   <h2 className="font-display text-base font-semibold text-[#161816]">
@@ -603,33 +642,33 @@ export default function DailySummaryPage() {
                     <table className="w-full text-left text-xs">
                       <thead className="border-b border-[#E2DFD7] bg-[#F7F6F2] font-mono text-[11px] uppercase tracking-wider text-[#525651]">
                         <tr>
-                          <th className="px-4 py-3">Time</th>
-                          <th className="px-4 py-3">Buyer</th>
-                          <th className="px-4 py-3">Channel</th>
-                          <th className="px-4 py-3">Message &amp; SKUs</th>
-                          <th className="px-4 py-3">Gate / Guard</th>
-                          <th className="px-4 py-3">Status</th>
-                          <th className="px-4 py-3 text-right">Amount</th>
-                          <th className="px-4 py-3 text-right">Action</th>
+                          <th className="px-3 py-2.5">Time</th>
+                          <th className="px-3 py-2.5">Buyer</th>
+                          <th className="px-3 py-2.5">Channel</th>
+                          <th className="px-3 py-2.5">Message &amp; SKUs</th>
+                          <th className="px-3 py-2.5">Gate / Guard</th>
+                          <th className="px-3 py-2.5">Status</th>
+                          <th className="px-3 py-2.5 text-right">Amount</th>
+                          <th className="px-3 py-2.5 text-right">Action</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#E2DFD7]">
                         {pagedFeed.map((item) => (
                           <tr key={item.message_id} className="hover-surface">
-                            <td className="whitespace-nowrap px-4 py-3 font-mono text-[#525651]">
+                            <td className="whitespace-nowrap px-3 py-2.5 font-mono text-[#525651]">
                               {new Date(item.created_at).toLocaleTimeString([], {
                                 hour: "2-digit",
                                 minute: "2-digit",
                               })}
                             </td>
-                            <td className="px-4 py-3">
-                              <div className="font-semibold text-[#161816]">{item.business_name}</div>
-                              <div className="text-[11px] text-[#525651]">
+                            <td className="max-w-[140px] px-3 py-2.5">
+                              <div className="truncate font-semibold text-[#161816]">{item.business_name}</div>
+                              <div className="truncate text-[11px] text-[#525651]">
                                 {item.buyer_name}
                                 {item.city ? ` · ${item.city}` : ""}
                               </div>
                             </td>
-                            <td className="px-4 py-3">
+                            <td className="px-3 py-2.5">
                               <div className="flex flex-wrap items-center gap-1">
                                 {formatBadge(item.input_format)}
                                 <span className="rounded border border-[#E2DFD7] bg-[#F7F6F2] px-1.5 py-0.5 font-mono text-[10px] uppercase text-[#525651]">
@@ -637,7 +676,7 @@ export default function DailySummaryPage() {
                                 </span>
                               </div>
                             </td>
-                            <td className="max-w-xs px-4 py-3">
+                            <td className="max-w-[180px] px-3 py-2.5">
                               <div className="line-clamp-1 font-medium text-[#161816]">
                                 {item.preview}
                               </div>
@@ -645,7 +684,7 @@ export default function DailySummaryPage() {
                                 {item.items_summary}
                               </div>
                             </td>
-                            <td className="px-4 py-3">
+                            <td className="px-3 py-2.5">
                               <div className="flex flex-col gap-1 font-mono text-[10px] font-semibold">
                                 <span className="text-[#525651]">
                                   {item.gatekeeper_decision || "—"}
@@ -661,11 +700,11 @@ export default function DailySummaryPage() {
                                 </span>
                               </div>
                             </td>
-                            <td className="px-4 py-3">{statusPill(item.order_status)}</td>
-                            <td className="whitespace-nowrap px-4 py-3 text-right font-mono font-bold tabular-nums text-[#161816]">
+                            <td className="px-3 py-2.5">{statusPill(item.order_status)}</td>
+                            <td className="whitespace-nowrap px-3 py-2.5 text-right font-mono font-bold tabular-nums text-[#161816]">
                               {formatCurrency(item.total_amount)}
                             </td>
-                            <td className="whitespace-nowrap px-4 py-3 text-right">
+                            <td className="whitespace-nowrap px-3 py-2.5 text-right">
                               <Link
                                 href={`/desk?thread=${encodeURIComponent(item.thread_id)}`}
                                 className="inline-flex items-center gap-1 font-semibold text-[#005588] hover:underline"
@@ -689,90 +728,140 @@ export default function DailySummaryPage() {
             </section>
 
           {/* RIGHT 4 COLS: Pending Actions + Credit Risk Buyers */}
-          <aside className="flex h-full flex-col justify-between gap-4 lg:col-span-4">
+          <aside className="flex min-w-0 flex-col gap-4 lg:col-span-4">
             {/* Credit Holds & Pending Approvals */}
-            <div className="flex-1 space-y-3 rounded-xl border border-[#E2DFD7] bg-white p-4">
-              <div className="flex items-center gap-2 font-mono text-xs font-bold uppercase tracking-wider text-[#161816]">
-                <ShieldAlert className="h-4 w-4 text-[#991B1B]" /> Pending Actions &amp; Credit Holds
+            <div className="min-w-0 overflow-hidden rounded-xl border border-[#E2DFD7] bg-white">
+              <div className="space-y-2.5 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 font-mono text-xs font-bold uppercase tracking-wider text-[#161816]">
+                    <ShieldAlert className="h-4 w-4 shrink-0 text-[#991B1B]" />
+                    <span className="truncate">Pending Actions &amp; Holds</span>
+                  </div>
+                  <span className="rounded border border-[#E2DFD7] bg-[#F7F6F2] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#525651]">
+                    {allPendingActions.length}
+                  </span>
+                </div>
+
+                {allPendingActions.length > 0 && (
+                  <div className="grid grid-cols-4 gap-1 rounded-md border border-[#E2DFD7] bg-[#F1EFE9] p-0.5 text-[10px] font-semibold">
+                    {(
+                      [
+                        ["all", `All (${allPendingActions.length})`],
+                        ["hold", `Holds (${creditHoldItems.length})`],
+                        ["approve", `Approve (${pendingApprovalItems.length})`],
+                        ["clarify", `Clarify (${clarificationItems.length})`],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => {
+                          setActionFilter(key);
+                          setActionPage(1);
+                        }}
+                        className={`truncate rounded px-1 py-1 transition ${
+                          actionFilter === key
+                            ? "border border-[#D4CFC4] bg-white text-[#161816]"
+                            : "text-[#525651] hover:text-[#161816]"
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {filteredActions.length === 0 ? (
+                  <div className="flex items-center gap-2 rounded-md border border-[#B9D6C9] bg-[#ECF5F0] px-3 py-2 text-xs text-[#1B4D3E]">
+                    <CheckCircle2 className="h-4 w-4 shrink-0" />
+                    {allPendingActions.length === 0
+                      ? "All orders in this window are resolved."
+                      : "No items in this category."}
+                  </div>
+                ) : (
+                  <div className="space-y-2 text-xs">
+                    {pagedActions.map((act) => {
+                      const cardStyle =
+                        act.kind === "hold"
+                          ? "border-red-200 bg-[#FEF2F2]"
+                          : act.kind === "approve"
+                          ? "border-[#E6C999] bg-[#FAF3E6]"
+                          : "border-[#D4CFC4] bg-[#F7F6F2]";
+                      const badgeText =
+                        act.kind === "hold"
+                          ? "HOLD"
+                          : act.kind === "approve"
+                          ? "APPROVE"
+                          : "CLARIFY";
+                      const badgeStyle =
+                        act.kind === "hold"
+                          ? "bg-red-100 text-[#991B1B]"
+                          : act.kind === "approve"
+                          ? "bg-[#EFE2C8] text-[#9A5B13]"
+                          : "bg-[#E6E2D8] text-[#525651]";
+                      const linkStyle =
+                        act.kind === "hold"
+                          ? "text-[#991B1B]"
+                          : act.kind === "approve"
+                          ? "text-[#9A5B13]"
+                          : "text-[#005588]";
+
+                      return (
+                        <div
+                          key={`${act.kind}-${act.order_id}`}
+                          className={`min-w-0 space-y-1 rounded-md border p-2.5 ${cardStyle}`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex min-w-0 items-center gap-1.5">
+                              <span
+                                className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[9px] font-bold ${badgeStyle}`}
+                              >
+                                {badgeText}
+                              </span>
+                              <span className="truncate font-semibold text-[#161816]">
+                                {act.business_name}
+                              </span>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-2">
+                              {act.amount > 0 && (
+                                <span className="font-mono text-[11px] font-bold tabular-nums text-[#161816]">
+                                  {formatCurrency(act.amount)}
+                                </span>
+                              )}
+                              <Link
+                                href={`/desk?thread=${encodeURIComponent(act.thread_id)}`}
+                                className={`font-semibold underline ${linkStyle}`}
+                              >
+                                {act.cta}
+                              </Link>
+                            </div>
+                          </div>
+                          {act.detail && (
+                            <p className="line-clamp-2 break-words text-[11px] text-[#525651]">
+                              {act.detail}
+                            </p>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
-              {!alerts?.credit_holds.length &&
-              !alerts?.pending_approvals.length &&
-              !alerts?.clarifications_open.length ? (
-                <div className="flex items-center gap-2 rounded-md border border-[#B9D6C9] bg-[#ECF5F0] px-3 py-2 text-xs text-[#1B4D3E]">
-                  <CheckCircle2 className="h-4 w-4 shrink-0" />
-                  All orders in this window are resolved.
-                </div>
-              ) : (
-                <div className="space-y-2 text-xs">
-                  {alerts?.credit_holds.map((ch) => (
-                    <div
-                      key={ch.order_id}
-                      className="space-y-1 rounded-md border border-red-200 bg-[#FEF2F2] p-2.5"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-[#991B1B]">
-                          Credit Hold: {ch.business_name} ({formatCurrency(ch.total_amount)})
-                        </span>
-                        <Link
-                          href={`/desk?thread=${encodeURIComponent(ch.thread_id)}`}
-                          className="font-semibold text-[#991B1B] underline"
-                        >
-                          Review
-                        </Link>
-                      </div>
-                      <p className="text-[11px] text-[#525651]">{ch.rule_explanation}</p>
-                    </div>
-                  ))}
-
-                  {alerts?.pending_approvals.map((pa) => (
-                    <div
-                      key={pa.order_id}
-                      className="flex items-center justify-between gap-2 rounded-md border border-[#E6C999] bg-[#FAF3E6] px-3 py-2"
-                    >
-                      <span className="font-medium text-[#9A5B13]">
-                        Pending: <strong>{pa.business_name}</strong> ·{" "}
-                        {formatCurrency(pa.total_amount)}
-                      </span>
-                      <Link
-                        href={`/desk?thread=${encodeURIComponent(pa.thread_id)}`}
-                        className="font-semibold text-[#9A5B13] underline"
-                      >
-                        Approve →
-                      </Link>
-                    </div>
-                  ))}
-
-                  {alerts?.clarifications_open.map((cl) => (
-                    <div
-                      key={cl.order_id}
-                      className="space-y-1 rounded-md border border-[#D4CFC4] bg-[#F7F6F2] px-3 py-2"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1 font-semibold text-[#161816]">
-                          <AlertTriangle className="h-3.5 w-3.5 text-[#9A5B13]" />
-                          Clarification: {cl.business_name}
-                        </span>
-                        <Link
-                          href={`/desk?thread=${encodeURIComponent(cl.thread_id)}`}
-                          className="font-semibold text-[#005588] underline"
-                        >
-                          Open
-                        </Link>
-                      </div>
-                      {cl.clarifications.length > 0 && (
-                        <p className="text-[11px] text-[#525651]">{cl.clarifications.join(" / ")}</p>
-                      )}
-                    </div>
-                  ))}
-                </div>
+              {filteredActions.length > 4 && (
+                <PaginationBar
+                  page={actionPage}
+                  totalItems={filteredActions.length}
+                  pageSize={4}
+                  onPageChange={setActionPage}
+                />
               )}
             </div>
 
             {/* Credit Risk Buyers */}
-            <div className="space-y-2.5 rounded-xl border border-[#E2DFD7] bg-white p-4">
+            <div className="min-w-0 space-y-2.5 overflow-hidden rounded-xl border border-[#E2DFD7] bg-white p-4">
               <div className="flex items-center gap-2 font-mono text-xs font-bold uppercase tracking-wider text-[#161816]">
-                <Users className="h-4 w-4 text-[#991B1B]" /> Credit Risk Buyers
+                <Users className="h-4 w-4 shrink-0 text-[#991B1B]" /> Credit Risk Buyers
               </div>
               {!alerts?.high_credit_buyers.length ? (
                 <p className="text-xs text-[#525651]">No buyers near credit limit.</p>
@@ -781,13 +870,17 @@ export default function DailySummaryPage() {
                   {alerts.high_credit_buyers.map((c) => (
                     <div
                       key={c.id}
-                      className="rounded-md border border-red-200 bg-[#FEF2F2] px-2.5 py-1.5"
+                      className="min-w-0 rounded-md border border-red-200 bg-[#FEF2F2] px-2.5 py-1.5"
                     >
-                      <div className="flex items-center justify-between">
-                        <span className="font-semibold text-[#161816]">{c.business_name}</span>
-                        <span className="font-mono font-bold text-[#991B1B]">{c.utilization_pct}%</span>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate font-semibold text-[#161816]">
+                          {c.business_name}
+                        </span>
+                        <span className="shrink-0 font-mono font-bold text-[#991B1B]">
+                          {c.utilization_pct}%
+                        </span>
                       </div>
-                      <div className="font-mono text-[11px] text-[#525651]">
+                      <div className="truncate font-mono text-[11px] text-[#525651]">
                         Avail: {formatCurrency(c.available_credit)} /{" "}
                         {formatCurrency(c.credit_limit)}
                       </div>
@@ -800,8 +893,8 @@ export default function DailySummaryPage() {
         </div>
 
         {/* BOTTOM BAND: Top Requested SKUs (6 cols) + Owner Stock & Demand (6 cols) */}
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-stretch">
-          <section className="flex h-full flex-col overflow-hidden rounded-xl border border-[#E2DFD7] bg-white lg:col-span-6">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
+          <section className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-[#E2DFD7] bg-white lg:col-span-6">
             <div className="flex items-center justify-between border-b border-[#E2DFD7] px-5 py-4">
               <div className="flex items-center gap-2">
                 <TrendingUp className="h-4 w-4 text-[#005588]" />
@@ -865,12 +958,12 @@ export default function DailySummaryPage() {
             />
           </section>
 
-          <section className="flex h-full flex-col space-y-3 rounded-xl border border-[#E2DFD7] bg-white p-5 lg:col-span-6">
+          <section className="flex min-w-0 flex-col space-y-3 overflow-hidden rounded-xl border border-[#E2DFD7] bg-white p-5 lg:col-span-6">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 font-mono text-xs font-bold uppercase tracking-wider text-[#161816]">
-                <Package className="h-4 w-4 text-[#005588]" /> Owner Stock &amp; Demand
+                <Package className="h-4 w-4 shrink-0 text-[#005588]" /> Owner Stock &amp; Demand
               </div>
-              <Link href="/ledger" className="text-xs font-semibold text-[#005588] hover:underline">
+              <Link href="/ledger" className="shrink-0 text-xs font-semibold text-[#005588] hover:underline">
                 Upload Bill →
               </Link>
             </div>
@@ -881,26 +974,26 @@ export default function DailySummaryPage() {
                 {alerts.demand_stock_alerts.slice(0, 6).map((al) => (
                   <div
                     key={al.sku_code}
-                    className={`space-y-0.5 rounded-md border px-3 py-2.5 ${
+                    className={`min-w-0 space-y-0.5 rounded-md border px-3 py-2.5 ${
                       al.severity === "critical"
                         ? "border-red-200 bg-[#FEF2F2]"
                         : "border-[#E6C999] bg-[#FAF3E6]"
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-[11px] font-bold text-[#161816]">
+                      <span className="truncate font-mono text-[11px] font-bold text-[#161816]">
                         {al.sku_code}
                       </span>
                       <span className="shrink-0 font-mono font-bold text-[#9A5B13]">
                         {al.stock_qty} {al.unit} left
                       </span>
                     </div>
-                    <div className="text-[11px] text-[#525651]">
+                    <div className="truncate text-[11px] text-[#525651]">
                       {al.recent_buyers_count > 0
                         ? `${al.recent_buyers_count} buyer(s) took ${al.recent_units_requested} ${al.unit} in last ${al.lookback_days}d`
                         : al.name}
                     </div>
-                    <div className="font-mono text-[11px] font-semibold text-[#1B4D3E]">
+                    <div className="truncate font-mono text-[11px] font-semibold text-[#1B4D3E]">
                       Suggest +{al.suggested_reorder_qty} {al.unit} (Est. {formatCurrency(al.estimated_reorder_cost)})
                     </div>
                   </div>

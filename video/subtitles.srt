@@ -1,0 +1,103 @@
+1
+00:00:03,548 --> 00:00:07,010
+Indian FMCG distributors lose hours every day
+
+2
+00:00:07,010 --> 00:00:10,051
+retyping messy Hinglish texts, Marathi voice
+
+3
+00:00:10,051 --> 00:00:13,031
+notes, handwritten chits, and PDF purchase
+
+4
+00:00:13,055 --> 00:00:17,200
+orders from WhatsApp into ERP. Kiro OrderDesk
+
+5
+00:00:17,200 --> 00:00:19,796
+automates the entire order desk, with
+
+6
+00:00:19,796 --> 00:00:21,142
+human-in-the-loop safety.
+
+7
+00:00:22,824 --> 00:00:25,781
+In the Order Desk command center, Superlinked
+
+8
+00:00:25,805 --> 00:00:28,906
+Inference Engine and Gemini Decision 1 route
+
+9
+00:00:28,906 --> 00:00:32,235
+threads and match chaotic items like Maggi 12
+
+10
+00:00:32,235 --> 00:00:36,092
+wala box to exact SKUs. When an order
+
+11
+00:00:36,127 --> 00:00:39,649
+is ambiguous, like 20 atta aur 5 cold
+
+12
+00:00:39,649 --> 00:00:42,558
+drink, Kiro refuses to guess and prompts the
+
+13
+00:00:42,558 --> 00:00:44,060
+buyer for clarification.
+
+14
+00:00:45,724 --> 00:00:48,849
+Every order is checked against live inventory
+
+15
+00:00:48,945 --> 00:00:52,729
+and buyer credit limits. When Ayushi S Store
+
+16
+00:00:52,729 --> 00:00:55,626
+submits a sixty-four thousand rupee order with
+
+17
+00:00:55,662 --> 00:00:58,595
+only forty-five thousand available, Kiro holds
+
+18
+00:00:58,595 --> 00:01:02,032
+it automatically. In the Ledger, operators
+
+19
+00:01:02,032 --> 00:01:05,133
+review draft supplier bills, estimate margins,
+
+20
+00:01:05,229 --> 00:01:08,270
+and unlock held orders once payment arrives.
+
+21
+00:01:09,896 --> 00:01:12,805
+At end of day, the Daily Summary delivers
+
+22
+00:01:12,805 --> 00:01:16,350
+revenue mix, demand alerts, Tally-ready CSV
+
+23
+00:01:16,350 --> 00:01:19,391
+exports, and a one-click WhatsApp owner digest,
+
+24
+00:01:19,572 --> 00:01:22,949
+backed by persistent Baileys sessions in SQLite
+
+25
+00:01:22,973 --> 00:01:26,636
+or pgvector. Kiro OrderDesk: zero missed
+
+26
+00:01:26,649 --> 00:01:28,692
+orders, zero blind guesses.

@@ -633,10 +633,17 @@ class GeminiService:
             c = clause.strip().rstrip(".")
             if not c:
                 continue
-            # Convert spoken number words ("two Maggi packets") to digits ("2 Maggi packets")
+            # Strip optional trailing delivery/request phrases before numeric-word expansion
+            # so Hindi verbs ("do", "dena", "bhej") are not rewritten to digits.
+            # Order matters: more specific phrases first, then generic ones.
+            c = re.sub(
+                r"\b(?:kal subah|subah bhej dena|bhej dena|bhej do|kar do|rakh do|de do|rakh dena|pathva|chahiye|please|dena)\b.*$",
+                "",
+                c,
+                flags=re.IGNORECASE,
+            ).strip()
+            # Convert spoken number words ("two Maggi packets", "do peti") to digits
             c = num_pattern.sub(lambda match: word_nums[match.group(1).lower()], c)
-            # Strip optional trailing delivery phrases like "kal subah"
-            c = re.sub(r"\b(?:kal subah|subah bhej dena|bhej dena|bhej do|pathva|rakh dena|chahiye|please|dena)\b.*$", "", c, flags=re.IGNORECASE).strip()
             m = re.search(rf"\b(\d+)\s*({unit_words})?\s+([A-Za-z].+)$", c, flags=re.IGNORECASE)
             if m:
                 qty = int(m.group(1))

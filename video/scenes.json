@@ -1,0 +1,26 @@
+[
+  {
+    "id": "01_overview",
+    "title": "The B2B WhatsApp Order Problem",
+    "kicker": "INFER-A-THON · TRACK 1",
+    "narration": "Indian FMCG distributors lose hours every day retyping messy Hinglish texts, Marathi voice notes, handwritten chits, and PDF purchase orders from WhatsApp into ERP. Kiro OrderDesk automates the entire order desk, with human-in-the-loop safety."
+  },
+  {
+    "id": "02_desk_orders",
+    "title": "Confidence-Gated SKU Matching & Guard",
+    "kicker": "ORDER DESK · SIE + GEMINI",
+    "narration": "In the Order Desk command center, Superlinked Inference Engine and Gemini Decision 1 route threads and match chaotic items like Maggi 12 wala box to exact SKUs. When an order is ambiguous, like 20 atta aur 5 cold drink, Kiro refuses to guess and prompts the buyer for clarification."
+  },
+  {
+    "id": "03_credit_ledger",
+    "title": "Credit Limits & Supplier Bill Restock",
+    "kicker": "LEDGER · CREDIT & MARGINS",
+    "narration": "Every order is checked against live inventory and buyer credit limits. When Ayushi S Store submits a sixty-four thousand rupee order with only forty-five thousand available, Kiro holds it automatically. In the Ledger, operators review draft supplier bills, estimate margins, and unlock held orders once payment arrives."
+  },
+  {
+    "id": "04_summary_settings",
+    "title": "EOD Owner Digest & WhatsApp Vault",
+    "kicker": "SUMMARY · WHATSAPP GATEWAY",
+    "narration": "At end of day, the Daily Summary delivers revenue mix, demand alerts, Tally-ready CSV exports, and a one-click WhatsApp owner digest, backed by persistent Baileys sessions in SQLite or pgvector. Kiro OrderDesk: zero missed orders, zero blind guesses."
+  }
+]

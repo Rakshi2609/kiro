@@ -351,7 +351,7 @@ export default function LedgerPage() {
         {/* Asymmetric 12-Col Workspace: Left 7 Cols (Bill Restock + SKU Catalog) | Right 5 Cols (Buyer Credit + Stock Alerts) */}
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
           {/* LEFT 7 COLS: Purchase Bill Upload + SKU Catalog */}
-          <div className="space-y-6 lg:col-span-7">
+          <div className="min-w-0 space-y-6 lg:col-span-7">
             {/* Purchase Bill Upload & Cost Estimator */}
             <section className="space-y-4 rounded-xl border border-[#E2DFD7] bg-white p-5 text-left">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E2DFD7] pb-3.5">
@@ -792,7 +792,7 @@ export default function LedgerPage() {
           </div>
 
           {/* RIGHT 5 COLS: Buyer Credit Ledger + Owner Stock & Demand Alerts */}
-          <aside className="space-y-6 lg:col-span-5">
+          <aside className="min-w-0 space-y-6 lg:col-span-5">
             {/* Buyer Credit Ledger */}
             <section className="space-y-3 rounded-xl border border-[#E2DFD7] bg-white p-5 text-left">
               <div className="flex items-center justify-between border-b border-[#E2DFD7] pb-3">
