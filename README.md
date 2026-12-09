@@ -7,7 +7,6 @@ Superlinked has permission to republish this project as an example.
 
 # Kiro OrderDesk — Agentic B2B WhatsApp Distributor Copilot
 
-Built for **Infer-a-Thon (Superlinked × GeekRoom — Track 1: Agentic Businesses in India)**.
 
 Kiro OrderDesk turns unstructured B2B WhatsApp orders (Hinglish texts, Marathi/Hindi voice notes, handwritten kirana chit photos, and PDF purchase orders) into verified, SKU-matched, credit-checked transactions—with human-in-the-loop approval before any stock or ledger balance is committed.
 
