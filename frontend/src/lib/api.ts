@@ -604,6 +604,25 @@ export function getOrdersCsvUrl(status?: string) {
   return `${BACKEND_URL}/api/v1/export/orders.csv${status ? `?status=${encodeURIComponent(status)}` : ""}`;
 }
 
+export function getOrdersExcelUrl(params?: {
+  status?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  period?: "all" | "daily" | "weekly" | "monthly";
+  tzOffsetMinutes?: number;
+}) {
+  const qs = new URLSearchParams();
+  if (params?.status) qs.set("status", params.status);
+  if (params?.dateFrom) qs.set("date_from", params.dateFrom);
+  if (params?.dateTo) qs.set("date_to", params.dateTo);
+  if (params?.period) qs.set("period", params.period);
+  if (params?.tzOffsetMinutes !== undefined) {
+    qs.set("tz_offset_minutes", String(params.tzOffsetMinutes));
+  }
+  const qStr = qs.toString();
+  return `${BACKEND_URL}/api/v1/export/orders.xlsx${qStr ? `?${qStr}` : ""}`;
+}
+
 export function getPurchaseBillsCsvUrl() {
   return `${BACKEND_URL}/api/v1/export/purchase-bills.csv`;
 }

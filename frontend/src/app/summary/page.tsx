@@ -29,6 +29,7 @@ import {
   fetchDailySummary,
   fetchHealth,
   getOrdersCsvUrl,
+  getOrdersExcelUrl,
   HealthStatus,
   sendDailySummaryWhatsApp,
 } from "@/lib/api";
@@ -100,6 +101,9 @@ export default function DailySummaryPage() {
   const [skuPage, setSkuPage] = useState(1);
   const [actionFilter, setActionFilter] = useState<"all" | "hold" | "approve" | "clarify">("all");
   const [actionPage, setActionPage] = useState(1);
+  const [exportFrom, setExportFrom] = useState<string>(getLocalTodayIso);
+  const [exportTo, setExportTo] = useState<string>(getLocalTodayIso);
+  const [exportPeriod, setExportPeriod] = useState<"all" | "daily" | "weekly" | "monthly">("daily");
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -504,13 +508,63 @@ export default function DailySummaryPage() {
                   </code>
                 )}
               </div>
-              <a
-                href={getOrdersCsvUrl()}
-                download
-                className="tap-target inline-flex items-center gap-1.5 rounded-md border border-[#D4CFC4] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#161816] transition hover:border-[#005588] hover:bg-[#F7F6F2]"
-              >
-                <Download className="h-3 w-3" /> CSV
-              </a>
+              <div className="flex items-center gap-2">
+                <a
+                  href={getOrdersExcelUrl({
+                    dateFrom: exportFrom,
+                    dateTo: exportTo,
+                    period: exportPeriod,
+                    tzOffsetMinutes: typeof window !== "undefined" ? -new Date().getTimezoneOffset() : 330,
+                  })}
+                  download
+                  className="tap-target inline-flex items-center gap-1.5 rounded-md border border-[#1B4D3E]/35 bg-[#ECF5F0] px-2.5 py-1 text-[11px] font-semibold text-[#1B4D3E] transition hover:bg-[#1B4D3E] hover:text-white"
+                >
+                  <Download className="h-3 w-3" /> Excel (.xlsx)
+                </a>
+                <a
+                  href={getOrdersCsvUrl()}
+                  download
+                  className="tap-target inline-flex items-center gap-1.5 rounded-md border border-[#D4CFC4] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#161816] transition hover:border-[#005588] hover:bg-[#F7F6F2]"
+                >
+                  <Download className="h-3 w-3" /> CSV
+                </a>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2 rounded-lg border border-[#E2DFD7] bg-[#F7F6F2] p-2.5 text-[11px] sm:grid-cols-3">
+              <label className="flex flex-col gap-1 text-[#525651]">
+                <span className="font-semibold">From Date</span>
+                <input
+                  type="date"
+                  value={exportFrom}
+                  onChange={(e) => setExportFrom(e.target.value)}
+                  className="rounded border border-[#D4CFC4] bg-white px-2 py-1 text-xs text-[#161816] focus:border-[#005588] focus:outline-none"
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-[#525651]">
+                <span className="font-semibold">To Date</span>
+                <input
+                  type="date"
+                  value={exportTo}
+                  onChange={(e) => setExportTo(e.target.value)}
+                  className="rounded border border-[#D4CFC4] bg-white px-2 py-1 text-xs text-[#161816] focus:border-[#005588] focus:outline-none"
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-[#525651]">
+                <span className="font-semibold">Excel View</span>
+                <select
+                  value={exportPeriod}
+                  onChange={(e) =>
+                    setExportPeriod(e.target.value as "all" | "daily" | "weekly" | "monthly")
+                  }
+                  className="rounded border border-[#D4CFC4] bg-white px-2 py-1 text-xs text-[#161816] focus:border-[#005588] focus:outline-none"
+                >
+                  <option value="daily">Daily Summary</option>
+                  <option value="weekly">Weekly Summary</option>
+                  <option value="monthly">Monthly Summary</option>
+                  <option value="all">All Orders + Sheets</option>
+                </select>
+              </label>
             </div>
 
             {digestStatus && (

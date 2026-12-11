@@ -1,6 +1,7 @@
 import base64
 import binascii
 import csv
+from datetime import date, datetime, timedelta, timezone
 import io
 import json
 from pathlib import Path
@@ -25,6 +26,7 @@ from app.db.models import (
     WhatsAppAuthSession,
 )
 from app.services.daily_summary import build_daily_summary, compute_demand_stock_alerts
+from app.services.excel_export import build_xlsx_workbook
 from app.services.gemini_client import gemini_service
 from app.services.order_agent import (
     COMMITTED_ORDER_STATUSES,
@@ -798,13 +800,70 @@ async def send_inventory_alerts_whatsapp(
     }
 
 
+def _parse_iso_date_or_400(raw: Optional[str], field: str) -> Optional[date]:
+    if not raw or not raw.strip():
+        return None
+    try:
+        return date.fromisoformat(raw.strip())
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid {field} (expected YYYY-MM-DD): {exc}")
+
+
+def _to_local_dt(dt: Optional[datetime], tz_offset_minutes: int) -> Optional[datetime]:
+    if dt is None:
+        return None
+    aware = dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
+    return aware + timedelta(minutes=tz_offset_minutes)
+
+
+def _filter_orders_for_export(
+    orders: list[Order],
+    *,
+    date_from: Optional[str],
+    date_to: Optional[str],
+    tz_offset_minutes: int,
+) -> tuple[list[tuple[Order, Optional[datetime]]], Optional[date], Optional[date]]:
+    start_d = _parse_iso_date_or_400(date_from, "date_from")
+    end_d = _parse_iso_date_or_400(date_to, "date_to")
+    if start_d and end_d and start_d > end_d:
+        raise HTTPException(status_code=400, detail="date_from cannot be after date_to")
+
+    out: list[tuple[Order, Optional[datetime]]] = []
+    for o in orders:
+        if o.status == "superseded":
+            continue
+        local_dt = _to_local_dt(o.created_at, tz_offset_minutes)
+        if start_d or end_d:
+            if local_dt is None:
+                continue
+            ld = local_dt.date()
+            if start_d and ld < start_d:
+                continue
+            if end_d and ld > end_d:
+                continue
+        out.append((o, local_dt))
+    return out, start_d, end_d
+
+
 @router.get("/export/orders.csv")
-async def export_orders_csv(status: Optional[str] = None, db: AsyncSession = Depends(get_db)):
+async def export_orders_csv(
+    status: Optional[str] = None,
+    date_from: Optional[str] = None,
+    date_to: Optional[str] = None,
+    tz_offset_minutes: int = 330,
+    db: AsyncSession = Depends(get_db),
+):
     customers = {c.id: c for c in (await db.execute(select(Customer))).scalars().all()}
     stmt = select(Order).order_by(Order.created_at.desc())
     if status:
         stmt = stmt.where(Order.status == status)
     orders = (await db.execute(stmt)).scalars().all()
+    filtered_orders, _, _ = _filter_orders_for_export(
+        list(orders),
+        date_from=date_from,
+        date_to=date_to,
+        tz_offset_minutes=tz_offset_minutes,
+    )
 
     buf = io.StringIO()
     writer = csv.writer(buf)
@@ -827,9 +886,7 @@ async def export_orders_csv(status: Optional[str] = None, db: AsyncSession = Dep
             "approved_by",
         ]
     )
-    for o in orders:
-        if o.status == "superseded":
-            continue
+    for o, _ in filtered_orders:
         cust = customers.get(o.customer_id)
         dt_str = o.created_at.isoformat() if o.created_at else ""
         items = o.structured_json.get("items") or []
@@ -879,6 +936,191 @@ async def export_orders_csv(status: Optional[str] = None, db: AsyncSession = Dep
         content=buf.getvalue(),
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": 'attachment; filename="kiro-orderdesk-orders.csv"'},
+    )
+
+
+@router.get("/export/orders.xlsx")
+async def export_orders_xlsx(
+    status: Optional[str] = None,
+    date_from: Optional[str] = None,
+    date_to: Optional[str] = None,
+    period: str = "all",
+    tz_offset_minutes: int = 330,
+    db: AsyncSession = Depends(get_db),
+):
+    period_norm = (period or "all").strip().lower()
+    if period_norm not in {"all", "daily", "weekly", "monthly"}:
+        raise HTTPException(status_code=400, detail="period must be one of: all, daily, weekly, monthly")
+
+    customers = {c.id: c for c in (await db.execute(select(Customer))).scalars().all()}
+    stmt = select(Order).order_by(Order.created_at.desc())
+    if status:
+        stmt = stmt.where(Order.status == status)
+    orders = (await db.execute(stmt)).scalars().all()
+    filtered_orders, start_d, end_d = _filter_orders_for_export(
+        list(orders),
+        date_from=date_from,
+        date_to=date_to,
+        tz_offset_minutes=tz_offset_minutes,
+    )
+
+    order_rows: list[list[Any]] = [
+        [
+            "Order ID",
+            "Date",
+            "Status",
+            "Buyer Business",
+            "Buyer Name",
+            "City",
+            "SKU Code",
+            "Product Name",
+            "Requested Qty",
+            "Filled Qty",
+            "Unit",
+            "Unit Price (Rs)",
+            "Line Total (Rs)",
+            "Order Total (Rs)",
+            "Approved By",
+        ]
+    ]
+
+    daily_agg: dict[str, dict[str, Any]] = {}
+    weekly_agg: dict[str, dict[str, Any]] = {}
+    monthly_agg: dict[str, dict[str, Any]] = {}
+
+    def _bump(bucket_map: dict[str, dict[str, Any]], key: str, order_obj: Order, label: str = "") -> None:
+        entry = bucket_map.setdefault(
+            key,
+            {
+                "label": label or key,
+                "orders": 0,
+                "confirmed": 0,
+                "pending_or_hold": 0,
+                "rejected": 0,
+                "total_value": 0.0,
+                "confirmed_value": 0.0,
+            },
+        )
+        entry["orders"] += 1
+        amt = float(order_obj.total_amount or 0.0)
+        entry["total_value"] += amt
+        if order_obj.status in {"approved", "dispatched", "delivered"}:
+            entry["confirmed"] += 1
+            entry["confirmed_value"] += amt
+        elif order_obj.status == "rejected":
+            entry["rejected"] += 1
+        else:
+            entry["pending_or_hold"] += 1
+
+    for o, local_dt in filtered_orders:
+        cust = customers.get(o.customer_id)
+        dt_str = local_dt.strftime("%Y-%m-%d %H:%M") if local_dt else ""
+        if local_dt:
+            ld = local_dt.date()
+            day_key = ld.isoformat()
+            iso_y, iso_w, _ = ld.isocalendar()
+            week_start = ld - timedelta(days=ld.weekday())
+            week_end = week_start + timedelta(days=6)
+            week_key = f"{iso_y}-W{iso_w:02d}"
+            week_range = f"{week_start.isoformat()} to {week_end.isoformat()}"
+            month_key = ld.strftime("%Y-%m")
+            _bump(daily_agg, day_key, o)
+            _bump(weekly_agg, week_key, o, label=week_range)
+            _bump(monthly_agg, month_key, o, label=ld.strftime("%b %Y"))
+
+        items = o.structured_json.get("items") or []
+        if not items:
+            order_rows.append(
+                [
+                    o.id,
+                    dt_str,
+                    o.status,
+                    cust.business_name if cust else "",
+                    cust.name if cust else "",
+                    cust.city if cust else "",
+                    "",
+                    "Unparsed / Clarification",
+                    0,
+                    0,
+                    "",
+                    0.0,
+                    0.0,
+                    round(float(o.total_amount or 0.0), 2),
+                    o.approved_by or "",
+                ]
+            )
+            continue
+        for line in items:
+            order_rows.append(
+                [
+                    o.id,
+                    dt_str,
+                    o.status,
+                    cust.business_name if cust else "",
+                    cust.name if cust else "",
+                    cust.city if cust else "",
+                    line.get("sku_code", ""),
+                    line.get("name", line.get("raw_name", "")),
+                    line.get("requested_qty", line.get("qty", 0)),
+                    line.get("filled_qty", line.get("qty", 0)),
+                    line.get("unit", ""),
+                    round(float(line.get("unit_price", 0) or 0), 2),
+                    round(float(line.get("line_total", 0) or 0), 2),
+                    round(float(o.total_amount or 0.0), 2),
+                    o.approved_by or "",
+                ]
+            )
+
+    daily_rows: list[list[Any]] = [
+        ["Date", "Total Orders", "Approved / Dispatched", "Pending / Hold", "Rejected", "Total Value (Rs)", "Confirmed Value (Rs)"]
+    ]
+    for k in sorted(daily_agg.keys(), reverse=True):
+        v = daily_agg[k]
+        daily_rows.append([k, v["orders"], v["confirmed"], v["pending_or_hold"], v["rejected"], round(v["total_value"], 2), round(v["confirmed_value"], 2)])
+
+    weekly_rows: list[list[Any]] = [
+        ["Week", "Date Range", "Total Orders", "Approved / Dispatched", "Pending / Hold", "Rejected", "Total Value (Rs)", "Confirmed Value (Rs)"]
+    ]
+    for k in sorted(weekly_agg.keys(), reverse=True):
+        v = weekly_agg[k]
+        weekly_rows.append([k, v["label"], v["orders"], v["confirmed"], v["pending_or_hold"], v["rejected"], round(v["total_value"], 2), round(v["confirmed_value"], 2)])
+
+    monthly_rows: list[list[Any]] = [
+        ["Month", "Label", "Total Orders", "Approved / Dispatched", "Pending / Hold", "Rejected", "Total Value (Rs)", "Confirmed Value (Rs)"]
+    ]
+    for k in sorted(monthly_agg.keys(), reverse=True):
+        v = monthly_agg[k]
+        monthly_rows.append([k, v["label"], v["orders"], v["confirmed"], v["pending_or_hold"], v["rejected"], round(v["total_value"], 2), round(v["confirmed_value"], 2)])
+
+    sheet_map = {
+        "orders": ("Orders", order_rows),
+        "daily": ("Daily Summary", daily_rows),
+        "weekly": ("Weekly Summary", weekly_rows),
+        "monthly": ("Monthly Summary", monthly_rows),
+    }
+    if period_norm == "daily":
+        ordered_sheets = [sheet_map["daily"], sheet_map["orders"], sheet_map["weekly"], sheet_map["monthly"]]
+    elif period_norm == "weekly":
+        ordered_sheets = [sheet_map["weekly"], sheet_map["orders"], sheet_map["daily"], sheet_map["monthly"]]
+    elif period_norm == "monthly":
+        ordered_sheets = [sheet_map["monthly"], sheet_map["orders"], sheet_map["daily"], sheet_map["weekly"]]
+    else:
+        ordered_sheets = [sheet_map["orders"], sheet_map["daily"], sheet_map["weekly"], sheet_map["monthly"]]
+
+    xlsx_bytes = build_xlsx_workbook(ordered_sheets)
+    range_tag = ""
+    if start_d and end_d:
+        range_tag = f"-{start_d.isoformat()}-to-{end_d.isoformat()}"
+    elif start_d:
+        range_tag = f"-from-{start_d.isoformat()}"
+    elif end_d:
+        range_tag = f"-until-{end_d.isoformat()}"
+    filename = f"kiro-orderdesk-{period_norm}{range_tag}.xlsx"
+
+    return Response(
+        content=xlsx_bytes,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 
 
