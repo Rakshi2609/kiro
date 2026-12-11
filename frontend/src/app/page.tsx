@@ -2,15 +2,10 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, CheckCircle2, MessageSquareText, ShieldCheck, Wallet } from "lucide-react";
 import { AppHeader } from "@/components/AppHeader";
-import {
-  ArchitectureDiagramBand,
-  BenchmarkMatrix,
-  InteractiveOrderWorkbench,
-  InteractivePipelineStrip,
-  VisualSafeguardsGrid,
-} from "@/components/LandingShowcase";
+import { InstallAppButton } from "@/components/InstallAppButton";
+import { InteractiveOrderWorkbench } from "@/components/LandingShowcase";
 import { ScrollProgressBar, ScrollReveal } from "@/components/ScrollReveal";
 import { VantaWavesHero } from "@/components/VantaWavesHero";
 import {
@@ -46,7 +41,7 @@ export default function LandingPage() {
       <ScrollProgressBar />
       <AppHeader health={health} />
 
-      {/* HERO: Full-Bleed Vanta Waves */}
+      {/* HERO */}
       <VantaWavesHero>
         <div className="mx-auto w-full max-w-7xl px-6 py-16 sm:px-8 sm:py-24 lg:px-12">
           <div className="max-w-3xl space-y-6">
@@ -56,25 +51,27 @@ export default function LandingPage() {
                   health?.status === "ok" ? "animate-status-pulse bg-white" : "bg-white/40"
                 }`}
               />
-              <span>Infer-a-Thon · Superlinked × GeekRoom · Track 1</span>
+              <span>WhatsApp Order Assistant for Shopkeepers &amp; Distributors</span>
             </div>
 
             <h1 className="animate-fade-up-delay-1 font-display text-4xl font-semibold tracking-tight text-white sm:text-5xl lg:text-[3.4rem] lg:leading-[1.06]">
-              Autonomous WhatsApp Order Desk for Indian B2B Distributors.
+              Take WhatsApp Orders Automatically. Zero Manual Typing.
             </h1>
 
             <p className="animate-fade-up-delay-2 max-w-2xl text-base leading-relaxed text-white/85 sm:text-lg">
-              Turns Hinglish texts, Marathi voice notes, handwritten kirana chits, and PDF POs
-              into verified, credit-checked transactions — with zero manual retyping.
+              Your buyers can send text messages, voice notes, handwritten slips, or PDF lists in
+              Hindi, Marathi, Hinglish, or English — OrderDesk reads them, checks your prices and
+              credit limits, and prepares ready-to-approve bills.
             </p>
 
-            <div className="animate-fade-up-delay-3 flex flex-wrap items-center gap-6 pt-1">
+            <div className="animate-fade-up-delay-3 flex flex-wrap items-center gap-4 pt-1">
               <Link
                 href="/desk"
                 className="tap-target tap-press inline-flex items-center gap-2 rounded-md bg-white px-6 py-3 text-sm font-semibold text-[#003E63] transition hover:bg-white/90"
               >
-                Launch Order Desk <ArrowRight className="h-4 w-4" />
+                Open Order Desk <ArrowRight className="h-4 w-4" />
               </Link>
+              <InstallAppButton variant="hero" />
               <Link
                 href="/settings"
                 className="text-sm font-medium text-white/85 transition hover:text-white hover:underline"
@@ -84,55 +81,51 @@ export default function LandingPage() {
             </div>
           </div>
 
-          {/* Clean Bottom Telemetry Strip */}
+          {/* Simple Business Overview Strip */}
           <div className="animate-fade-up-delay-3 mt-14 grid grid-cols-2 gap-6 border-t border-white/15 pt-6 sm:grid-cols-4">
             <div>
-              <div className="text-xs text-white/65">Catalog SKUs</div>
+              <div className="text-xs text-white/65">Products in Catalog</div>
               <div className="mt-0.5 font-display text-2xl font-semibold tabular-nums text-white sm:text-3xl">
                 {skuCount !== null ? skuCount : "—"}
               </div>
             </div>
             <div>
-              <div className="text-xs text-white/65">Buyer Accounts</div>
+              <div className="text-xs text-white/65">Registered Buyers</div>
               <div className="mt-0.5 font-display text-2xl font-semibold tabular-nums text-white sm:text-3xl">
                 {customerCount !== null ? customerCount : "—"}
               </div>
             </div>
             <div>
-              <div className="text-xs text-white/65">Active Threads</div>
+              <div className="text-xs text-white/65">Customer Chats</div>
               <div className="mt-0.5 font-display text-2xl font-semibold tabular-nums text-white sm:text-3xl">
                 {threadCount !== null ? threadCount : "—"}
               </div>
             </div>
             <div>
-              <div className="text-xs text-white/65">
-                {dailySummary ? "Today's Volume" : "Database"}
-              </div>
+              <div className="text-xs text-white/65">Today&apos;s Order Value</div>
               <div className="mt-0.5 font-display text-2xl font-semibold tabular-nums text-white sm:text-3xl">
                 {dailySummary
                   ? `₹${dailySummary.metrics.total_order_value.toLocaleString("en-IN", {
                       maximumFractionDigits: 0,
                     })}`
-                  : health?.database_backend?.split("+")[0] || "sqlite"}
+                  : "₹0"}
               </div>
             </div>
           </div>
         </div>
       </VantaWavesHero>
 
-      <ArchitectureDiagramBand />
-
       <main className="mx-auto w-full max-w-7xl space-y-20 px-6 py-16 sm:space-y-24 sm:px-8 sm:py-20 lg:px-12">
-        {/* SECTION 1: Interactive Visual WhatsApp -> Order Verification Workbench */}
+        {/* SECTION 1: Interactive Demo */}
         <ScrollReveal>
           <section className="space-y-6">
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div className="space-y-1.5">
-                <div className="font-mono text-xs font-medium uppercase tracking-wider text-[#005588]">
-                  Interactive Demo
+                <div className="text-xs font-semibold uppercase tracking-wider text-[#005588]">
+                  See It In Action
                 </div>
                 <h2 className="font-display text-2xl font-semibold tracking-tight text-[#161816] sm:text-3xl">
-                  From messy WhatsApp input to approved order
+                  From a WhatsApp message to a ready bill in seconds
                 </h2>
               </div>
               <Link
@@ -147,66 +140,64 @@ export default function LandingPage() {
           </section>
         </ScrollReveal>
 
-        {/* SECTION 2: 6-Case Hackathon Evaluation Matrix */}
+        {/* SECTION 2: Simple Everyday Benefits */}
         <ScrollReveal delayMs={50}>
           <section className="space-y-6 border-t border-[#E2DFD7] pt-14">
-            <div className="flex flex-wrap items-end justify-between gap-4">
-              <div className="space-y-1.5">
-                <div className="font-mono text-xs font-medium uppercase tracking-wider text-[#005588]">
-                  Automated Proof · pytest + run_demo_cases.py
-                </div>
-                <h2 className="font-display text-2xl font-semibold tracking-tight text-[#161816] sm:text-3xl">
-                  Six verified edge-case scenarios
-                </h2>
-              </div>
-              <span className="font-mono text-xs text-[#525651]">
-                4 formats · 4 languages · 100% deterministic fallback
-              </span>
-            </div>
-
-            <BenchmarkMatrix />
-          </section>
-        </ScrollReveal>
-
-        {/* SECTION 3: Interactive 5-Stage Pipeline */}
-        <ScrollReveal delayMs={70}>
-          <section className="space-y-6 border-t border-[#E2DFD7] pt-14">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <div className="space-y-1">
-                <div className="font-mono text-xs font-medium uppercase tracking-wider text-[#005588]">
-                  Agentic Architecture
-                </div>
-                <h2 className="font-display text-2xl font-semibold text-[#161816] sm:text-3xl">
-                  Five-stage runtime pipeline
-                </h2>
-              </div>
-              <span className="font-mono text-xs text-[#525651]">
-                {health?.sie_configured ? "SIE Serverless" : "SIE + Local Fallback"} ·{" "}
-                {health?.gemini_decision_model || "gemini-decision-1"}
-              </span>
-            </div>
-
-            <InteractivePipelineStrip />
-          </section>
-        </ScrollReveal>
-
-        {/* SECTION 4: Visual Safeguards Grid */}
-        <ScrollReveal delayMs={80}>
-          <section className="space-y-6 border-t border-[#E2DFD7] pt-14">
             <div className="space-y-1.5">
-              <div className="font-mono text-xs font-medium uppercase tracking-wider text-[#005588]">
-                Built-in Guardrails
+              <div className="text-xs font-semibold uppercase tracking-wider text-[#005588]">
+                Built For Daily Business
               </div>
               <h2 className="font-display text-2xl font-semibold tracking-tight text-[#161816] sm:text-3xl">
-                Controls for margins, stock, and credit risk
+                How OrderDesk helps your team every day
               </h2>
             </div>
 
-            <VisualSafeguardsGrid />
+            <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
+              <div className="rounded-xl border border-[#E2DFD7] bg-white p-6 space-y-3">
+                <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[#ECF5F0] text-[#1B4D3E]">
+                  <MessageSquareText className="h-5 w-5" />
+                </div>
+                <h3 className="font-display text-lg font-semibold text-[#161816]">
+                  Reads Messages, Voice, Photos &amp; PDFs
+                </h3>
+                <p className="text-sm leading-relaxed text-[#525651]">
+                  Whether a customer sends a quick Hinglish text, a voice note, a handwritten paper
+                  slip, or a PDF order sheet, OrderDesk understands it and replies in English +
+                  their language.
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-[#E2DFD7] bg-white p-6 space-y-3">
+                <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[#EDF4F8] text-[#005588]">
+                  <ShieldCheck className="h-5 w-5" />
+                </div>
+                <h3 className="font-display text-lg font-semibold text-[#161816]">
+                  Never Guesses Wrong Products
+                </h3>
+                <p className="text-sm leading-relaxed text-[#525651]">
+                  If a buyer writes &ldquo;atta&rdquo; without a brand or asks for an item not in
+                  your catalog, OrderDesk politely asks them to confirm or browse your categories
+                  before billing.
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-[#E2DFD7] bg-white p-6 space-y-3">
+                <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[#FAF3E6] text-[#9A5B13]">
+                  <Wallet className="h-5 w-5" />
+                </div>
+                <h3 className="font-display text-lg font-semibold text-[#161816]">
+                  Protects Credit &amp; Updates Prices Easily
+                </h3>
+                <p className="text-sm leading-relaxed text-[#525651]">
+                  Automatically holds orders when a buyer crosses their credit limit, lets you edit
+                  sell prices anytime in the catalog, and exports clean Tally-ready bills.
+                </p>
+              </div>
+            </div>
           </section>
         </ScrollReveal>
 
-        {/* SECTION 5: Concise Comparison */}
+        {/* SECTION 3: Simple Comparison */}
         <ScrollReveal delayMs={80}>
           <section className="space-y-6 border-t border-[#E2DFD7] pt-14">
             <h2 className="font-display text-2xl font-semibold tracking-tight text-[#161816]">
@@ -216,32 +207,32 @@ export default function LandingPage() {
               <table className="w-full border-collapse text-left text-sm">
                 <thead>
                   <tr className="border-b border-[#E2DFD7] text-xs uppercase tracking-wider text-[#525651]">
-                    <th className="pb-3 pr-6 font-medium">Existing Tool</th>
-                    <th className="pb-3 pr-6 font-medium">Limitation</th>
-                    <th className="pb-3 font-medium">Kiro OrderDesk</th>
+                    <th className="pb-3 pr-6 font-medium">Usual Way</th>
+                    <th className="pb-3 pr-6 font-medium">Common Problem</th>
+                    <th className="pb-3 font-medium">With Kiro OrderDesk</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E2DFD7] text-xs sm:text-sm">
                   <tr className="interactive-row">
                     <td className="py-4 pr-6 font-semibold text-[#161816]">
-                      Zoho Inventory / TallyPrime
+                      Typing orders into Tally / Register
                     </td>
                     <td className="py-4 pr-6 text-[#525651]">
-                      Requires manual retyping from WhatsApp
+                      Takes hours of staff time and causes missed items or wrong rates
                     </td>
                     <td className="py-4 text-[#161816]">
-                      Parses Hinglish, voice notes &amp; chits directly into Tally-ready CSVs
+                      Reads WhatsApp texts, voice notes &amp; slips directly into ready bills
                     </td>
                   </tr>
                   <tr className="interactive-row">
                     <td className="py-4 pr-6 font-semibold text-[#161816]">
-                      Interakt / Wati / Bikayi
+                      Basic WhatsApp Menu Bots
                     </td>
                     <td className="py-4 pr-6 text-[#525651]">
-                      Rigid button menus; no credit or SKU confidence checks
+                      Buyers hate clicking rigid menus and cannot send photos or voice notes
                     </td>
                     <td className="py-4 text-[#161816]">
-                      Confidence-gated SKU matching, credit holds &amp; context gating
+                      Buyers order naturally in their own words while you keep full approval control
                     </td>
                   </tr>
                 </tbody>
@@ -249,13 +240,44 @@ export default function LandingPage() {
             </div>
           </section>
         </ScrollReveal>
+
+        {/* SECTION 4: Simple Ready-to-Start Strip */}
+        <ScrollReveal delayMs={90}>
+          <section className="flex flex-col items-start justify-between gap-6 rounded-2xl border border-[#B9D6C9] bg-[#ECF5F0] p-8 sm:flex-row sm:items-center">
+            <div className="space-y-1.5">
+              <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1B4D3E]">
+                <CheckCircle2 className="h-4 w-4" /> Ready in minutes
+              </div>
+              <h2 className="font-display text-2xl font-semibold text-[#161816]">
+                Start taking WhatsApp orders with Kiro OrderDesk
+              </h2>
+              <p className="text-sm text-[#525651]">
+                Link your WhatsApp number, review incoming orders, and approve dispatches with one click.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <Link
+                href="/desk"
+                className="tap-target inline-flex items-center gap-2 rounded-md bg-[#1B4D3E] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#153E32]"
+              >
+                Open Order Desk <ArrowRight className="h-4 w-4" />
+              </Link>
+              <Link
+                href="/settings"
+                className="tap-target inline-flex items-center rounded-md border border-[#1B4D3E]/30 bg-white px-5 py-2.5 text-sm font-semibold text-[#1B4D3E] transition hover:bg-[#F7F6F2]"
+              >
+                Connect WhatsApp
+              </Link>
+            </div>
+          </section>
+        </ScrollReveal>
       </main>
 
-      {/* FOOTER: Clean Structured Multi-Column Dark Slate Footer */}
+      {/* FOOTER */}
       <footer className="w-full border-t border-[#1F2933] bg-[#101418] text-[#9AA5B1]">
-        <div className="mx-auto w-full max-w-7xl px-6 py-14 sm:px-8 lg:px-12">
+        <div className="mx-auto w-full max-w-7xl px-6 py-12 sm:px-8 lg:px-12">
           <div className="grid grid-cols-1 gap-10 md:grid-cols-12">
-            <div className="space-y-4 md:col-span-5">
+            <div className="space-y-4 md:col-span-6">
               <div className="flex items-center gap-2.5">
                 <svg
                   width="24"
@@ -286,12 +308,11 @@ export default function LandingPage() {
                 </span>
               </div>
               <p className="max-w-sm text-xs leading-relaxed text-[#9AA5B1]">
-                Multilingual B2B WhatsApp Order Copilot for Indian FMCG distributors. Built for
-                Infer-a-Thon (Superlinked × GeekRoom — Track 1).
+                Smart WhatsApp order assistant for Indian wholesale distributors and kirana suppliers.
               </p>
             </div>
 
-            <div className="space-y-3 md:col-span-2">
+            <div className="space-y-3 md:col-span-3">
               <div className="text-xs font-semibold uppercase tracking-wider text-white">
                 Workspace
               </div>
@@ -313,7 +334,7 @@ export default function LandingPage() {
                 </li>
                 <li>
                   <Link href="/settings" className="transition hover:text-white">
-                    WhatsApp Setup
+                    WhatsApp Connect
                   </Link>
                 </li>
               </ul>
@@ -321,32 +342,20 @@ export default function LandingPage() {
 
             <div className="space-y-3 md:col-span-3">
               <div className="text-xs font-semibold uppercase tracking-wider text-white">
-                Core Stack
-              </div>
-              <ul className="space-y-2 font-mono text-xs text-[#9AA5B1]">
-                <li>FastAPI + SQLAlchemy</li>
-                <li>NestJS + Baileys</li>
-                <li>SIE (Whisper · Qwen3 · GLiNER2)</li>
-                <li>Gemini Decision 1 + Flash</li>
-              </ul>
-            </div>
-
-            <div className="space-y-3 md:col-span-2">
-              <div className="text-xs font-semibold uppercase tracking-wider text-white">
-                Verification
+                Key Features
               </div>
               <ul className="space-y-2 text-xs text-[#9AA5B1]">
-                <li>6-case pytest suite</li>
-                <li>run_demo_cases.py</li>
-                <li>Tally / Excel CSV export</li>
-                <li>Safe-mode JID allowlist</li>
+                <li>Text, Voice, Photo &amp; PDF Orders</li>
+                <li>Category-wise WhatsApp Catalog</li>
+                <li>Credit Limit &amp; Price Controls</li>
+                <li>Tally / Excel CSV Export</li>
               </ul>
             </div>
           </div>
 
-          <div className="mt-12 flex flex-col justify-between gap-4 border-t border-[#1F2933] pt-6 pb-10 text-xs text-[#7B8794] sm:flex-row sm:items-center md:pb-0">
+          <div className="mt-10 flex flex-col justify-between gap-4 border-t border-[#1F2933] pt-6 pb-10 text-xs text-[#7B8794] sm:flex-row sm:items-center md:pb-0">
             <span>© 2026 Kiro OrderDesk</span>
-            <span>MIT License · Human-in-the-Loop B2B Order Verification</span>
+            <span>Built for Indian Distributors &amp; Shopkeepers</span>
           </div>
         </div>
       </footer>

@@ -13,6 +13,7 @@ import {
   Settings,
   X,
 } from "lucide-react";
+import { InstallAppButton } from "@/components/InstallAppButton";
 import { HealthStatus } from "@/lib/api";
 
 interface AppHeaderProps {
@@ -102,7 +103,8 @@ export function AppHeader({ health, onRefresh }: AppHeaderProps) {
           </div>
 
           {/* Minimal Right Status */}
-          <div className="flex items-center gap-4 text-xs">
+          <div className="flex items-center gap-3 text-xs">
+            <InstallAppButton variant="header" />
             <Link
               href="/settings"
               className="tap-target hidden items-center gap-2 font-medium text-[#525651] transition hover:text-[#161816] sm:inline-flex"
