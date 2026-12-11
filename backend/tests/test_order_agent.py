@@ -506,3 +506,38 @@ async def test_continue_thread_carries_items_on_language_switch_and_bilingual_re
         assert r2["gatekeeper"]["decision"] == "CONTINUE_THREAD"
         assert len(r2["structured_json"]["items"]) >= 1
         assert "Order items clear nahi aaye" not in r2["draft_reply"]
+
+
+@pytest.mark.asyncio
+async def test_catalog_inquiry_by_category_and_subcategory():
+    from sqlalchemy import select
+    from app.db.models import SkuCatalog
+
+    async with AsyncSessionLocal() as db:
+        has_skus = (await db.execute(select(SkuCatalog.id).limit(1))).scalar_one_or_none()
+    if not has_skus:
+        await seed_database()
+
+    async with AsyncSessionLocal() as db:
+        r_all = await process_inbound_message(
+            db,
+            phone_jid="919999888878@s.whatsapp.net",
+            sender_name="CatalogBuyer",
+            input_format="text",
+            text="Share me catalog",
+        )
+        assert r_all["order_status"] == "catalog_shared"
+        assert r_all["guard_status"] == "PASS"
+        assert "Atta & Flour" in r_all["draft_reply"]
+        assert "Biscuits" in r_all["draft_reply"]
+
+        r_cat = await process_inbound_message(
+            db,
+            phone_jid="919999888878@s.whatsapp.net",
+            sender_name="CatalogBuyer",
+            input_format="text",
+            text="Biscuits",
+        )
+        assert r_cat["order_status"] == "catalog_shared"
+        assert r_cat["guard_status"] == "PASS"
+        assert "Parle-G" in r_cat["draft_reply"]

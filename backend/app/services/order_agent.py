@@ -110,6 +110,124 @@ async def _add_trace(
     )
 
 
+def _detect_catalog_inquiry(text: str, categories: list[str]) -> tuple[bool, Optional[str]]:
+    """Detects 'share me catalog' or category-browsing replies like 'Biscuits' / 'Instant Noodles'."""
+    lower = (text or "").strip().lower()
+    if not lower:
+        return False, None
+
+    catalog_keywords = (
+        "catalog", "catalogue", "catelaog", "menu", "price list", "pricelist",
+        "rate list", "kya kya hai", "kya milta", "items list", "show items",
+        "share items", "sub category", "subcategory", "categories", "category list",
+    )
+    has_catalog_kw = any(k in lower for k in catalog_keywords)
+
+    cat_map = {c.lower(): c for c in categories}
+    alias_to_cat = {
+        "atta": "Atta & Flour",
+        "flour": "Atta & Flour",
+        "beverage": "Beverages",
+        "beverages": "Beverages",
+        "cold drink": "Beverages",
+        "drinks": "Beverages",
+        "biscuit": "Biscuits",
+        "biscuits": "Biscuits",
+        "cookies": "Biscuits",
+        "dal": "Dal & Pulses",
+        "pulses": "Dal & Pulses",
+        "dairy": "Dairy",
+        "milk": "Dairy",
+        "butter": "Dairy",
+        "oil": "Edible Oil",
+        "edible oil": "Edible Oil",
+        "home care": "Home Care",
+        "detergent": "Home Care",
+        "noodle": "Instant Noodles",
+        "noodles": "Instant Noodles",
+        "instant noodles": "Instant Noodles",
+        "personal care": "Personal Care",
+        "soap": "Personal Care",
+        "snack": "Snacks",
+        "snacks": "Snacks",
+        "namkeen": "Snacks",
+        "spice": "Spices",
+        "spices": "Spices",
+        "masala": "Spices",
+        "staple": "Staples",
+        "staples": "Staples",
+        "tea": "Tea & Coffee",
+        "coffee": "Tea & Coffee",
+        "chai": "Tea & Coffee",
+    }
+
+    matched_cat: Optional[str] = None
+    for cat_l, cat_orig in cat_map.items():
+        if cat_l in lower:
+            matched_cat = cat_orig
+            break
+    if not matched_cat:
+        for alias, target_cat in alias_to_cat.items():
+            if alias in lower and target_cat.lower() in cat_map:
+                matched_cat = cat_map[target_cat.lower()]
+                break
+
+    if has_catalog_kw:
+        return True, matched_cat
+
+    has_digits = any(ch.isdigit() for ch in lower)
+    order_verbs = ("chahiye", "bhej", "order", "dena", "send", "need", "want", "pack", "peti", "kg", "box")
+    if (
+        matched_cat
+        and not has_digits
+        and len(lower.split()) <= 4
+        and not any(v in lower for v in order_verbs)
+    ):
+        return True, matched_cat
+
+    return False, None
+
+
+def _build_catalog_reply(
+    skus: list[SkuCatalog],
+    buyer_name: str,
+    category_filter: Optional[str] = None,
+) -> str:
+    """Formats a WhatsApp-friendly catalog grouped by category (or full list for one category)."""
+    grouped: dict[str, list[SkuCatalog]] = {}
+    for s in skus:
+        cat = s.category or "General"
+        grouped.setdefault(cat, []).append(s)
+
+    if category_filter and category_filter in grouped:
+        items = sorted(grouped[category_filter], key=lambda x: x.name)
+        lines = [f"Hi {buyer_name}, here are all *{category_filter}* items ({len(items)}):\n"]
+        for s in items:
+            lines.append(f"- {s.name} — Rs.{s.unit_price:,.0f}/{s.unit}")
+        lines.append(
+            "\nReply with item name & quantity to order, or send 'catalog' for all categories.\n"
+            "(Item aur quantity likhkar order karein, ya 'catalog' bhejein saari categories ke liye.)"
+        )
+        return "\n".join(lines)
+
+    lines = [
+        f"Hi {buyer_name}! Here is our catalog by category (Hamara catalog categories ke hisaab se):\n"
+    ]
+    for idx, cat in enumerate(sorted(grouped.keys()), start=1):
+        items = sorted(grouped[cat], key=lambda x: x.name)
+        prices = [float(s.unit_price or 0) for s in items]
+        min_p, max_p = min(prices), max(prices)
+        sample = ", ".join(s.name.split(" (")[0] for s in items[:2])
+        if len(items) > 2:
+            sample += ", ..."
+        lines.append(f"{idx}. *{cat}* ({len(items)} items, Rs.{min_p:,.0f}–Rs.{max_p:,.0f}): {sample}")
+    lines.append(
+        "\nReply with any category name (e.g. 'Biscuits', 'Instant Noodles', 'Beverages') to see all items & prices!\n"
+        "(Kisi bhi category ka naam bhejein uske saare items aur rates dekhne ke liye.)"
+    )
+    return "\n".join(lines)
+
+
 def _format_matched_summary(matched_lines: list[dict[str, Any]]) -> str:
     parts: list[str] = []
     for m in matched_lines:
@@ -272,6 +390,52 @@ async def process_inbound_message(
             "context_injected": bool(gate.injected_context),
         },
     )
+
+    # 3b. Catalog / Sub-Category Browser Inquiry
+    if input_format == "text":
+        sku_res = await db.execute(select(SkuCatalog).order_by(SkuCatalog.category, SkuCatalog.name))
+        all_catalog_skus = list(sku_res.scalars().all())
+        all_cats = sorted({s.category for s in all_catalog_skus if s.category})
+        is_catalog_req, matched_cat = _detect_catalog_inquiry(gate_input_text, all_cats)
+        if is_catalog_req:
+            catalog_reply = _build_catalog_reply(
+                all_catalog_skus,
+                buyer_name=customer.name.split()[0],
+                category_filter=matched_cat,
+            )
+            await _add_trace(
+                db,
+                thread.id,
+                inbound_msg.id,
+                "catalog_inquiry",
+                "catalog:category_browser",
+                1,
+                {"category": matched_cat, "sku_count": len(all_catalog_skus)},
+            )
+            thread.last_activity_at = utcnow()
+            await db.commit()
+            return {
+                "thread_id": thread.id,
+                "message_id": inbound_msg.id,
+                "order_id": None,
+                "gatekeeper": {
+                    "decision": gate.decision,
+                    "confidence": gate.confidence,
+                    "reason": gate.reason,
+                    "provider": gate.provider,
+                },
+                "detected_language": "en",
+                "order_status": "catalog_shared",
+                "total_amount": 0.0,
+                "guard_status": "PASS",
+                "guard_reason": "Catalog inquiry response",
+                "draft_reply": catalog_reply,
+                "structured_json": {
+                    "intent": "catalog_inquiry",
+                    "category": matched_cat,
+                    "items": [],
+                },
+            }
 
     # 4. Structured Extraction (SIE GLiNER + Gemini Multimodal)
     sie_entities, sie_ext_prov, sie_ext_ms = sie_service.extract_entities(
