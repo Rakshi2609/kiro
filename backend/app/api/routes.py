@@ -562,6 +562,43 @@ async def get_catalog(db: AsyncSession = Depends(get_db)):
     return out
 
 
+class CatalogPriceUpdatePayload(BaseModel):
+    unit_price: float
+
+
+@router.patch("/catalog/{sku_code}")
+async def update_catalog_sell_price(
+    sku_code: str,
+    payload: CatalogPriceUpdatePayload,
+    db: AsyncSession = Depends(get_db),
+):
+    if payload.unit_price <= 0:
+        raise HTTPException(status_code=400, detail="Sell price must be greater than 0")
+    res = await db.execute(select(SkuCatalog).where(SkuCatalog.sku_code == sku_code))
+    sku = res.scalar_one_or_none()
+    if not sku:
+        raise HTTPException(status_code=404, detail=f"SKU '{sku_code}' not found")
+
+    sku.unit_price = round(float(payload.unit_price), 2)
+    await db.commit()
+    await db.refresh(sku)
+
+    cost_p = round(float(sku.cost_price or sku.unit_price * 0.84), 2)
+    margin_pct = round(((sku.unit_price - cost_p) / sku.unit_price) * 100, 1) if sku.unit_price > 0 else 0.0
+    return {
+        "sku_code": sku.sku_code,
+        "name": sku.name,
+        "category": sku.category,
+        "pack_size": sku.pack_size,
+        "unit": sku.unit,
+        "unit_price": sku.unit_price,
+        "cost_price": cost_p,
+        "margin_pct": margin_pct,
+        "stock_qty": sku.stock_qty,
+        "aliases": sku.aliases,
+    }
+
+
 @router.get("/inventory/alerts")
 async def get_inventory_alerts(lookback_days: int = 7, db: AsyncSession = Depends(get_db)):
     alerts = await compute_demand_stock_alerts(db, lookback_days=max(1, min(30, lookback_days)))

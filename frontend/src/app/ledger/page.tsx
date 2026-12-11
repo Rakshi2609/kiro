@@ -8,6 +8,8 @@ import {
   Download,
   FileUp,
   IndianRupee,
+  Check,
+  Pencil,
   Receipt,
   Search,
   Send,
@@ -37,6 +39,7 @@ import {
   PurchaseBillItem,
   recordCustomerPayment,
   sendInventoryAlertsWhatsApp,
+  updateCatalogSellPrice,
 } from "@/lib/api";
 
 const SAMPLE_BILL_TEXT = `Supplier: Metro Wholesale Distributors
@@ -72,6 +75,44 @@ export default function LedgerPage() {
   const [busyPay, setBusyPay] = useState(false);
   const [ledgerBanner, setLedgerBanner] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [sendingWaAlerts, setSendingWaAlerts] = useState(false);
+
+  // Catalog sell-price edit state
+  const [editingSkuCode, setEditingSkuCode] = useState<string | null>(null);
+  const [editSellPrice, setEditSellPrice] = useState("");
+  const [savingSkuPrice, setSavingSkuPrice] = useState(false);
+  const [catalogBanner, setCatalogBanner] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+
+  const handleStartEditPrice = (sku: CatalogItem) => {
+    setEditingSkuCode(sku.sku_code);
+    setEditSellPrice(String(sku.unit_price));
+    setCatalogBanner(null);
+  };
+
+  const handleSaveSellPrice = async (skuCode: string) => {
+    const parsed = Number(editSellPrice);
+    if (!Number.isFinite(parsed) || parsed <= 0) {
+      setCatalogBanner({ type: "err", text: "Please enter a valid sell price greater than 0." });
+      return;
+    }
+    setSavingSkuPrice(true);
+    setCatalogBanner(null);
+    try {
+      const updated = await updateCatalogSellPrice(skuCode, parsed);
+      setCatalog((prev) => prev.map((c) => (c.sku_code === skuCode ? updated : c)));
+      setEditingSkuCode(null);
+      setCatalogBanner({
+        type: "ok",
+        text: `Updated sell price for ${updated.sku_code} to ₹${updated.unit_price.toLocaleString("en-IN")}/${updated.unit}.`,
+      });
+    } catch (err) {
+      setCatalogBanner({
+        type: "err",
+        text: err instanceof Error ? err.message : "Failed to update sell price",
+      });
+    } finally {
+      setSavingSkuPrice(false);
+    }
+  };
 
   const loadData = useCallback(async () => {
     try {
@@ -671,9 +712,21 @@ export default function LedgerPage() {
               </div>
 
               {/* Mobile Card List (< sm) */}
+              {catalogBanner && (
+                <div
+                  className={`mx-4 mt-3 rounded-lg border px-3 py-2 text-xs ${
+                    catalogBanner.type === "ok"
+                      ? "border-[#B9D6C9] bg-[#ECF5F0] text-[#1B4D3E]"
+                      : "border-[#E6C999] bg-[#FAF3E6] text-[#9A5B13]"
+                  }`}
+                >
+                  {catalogBanner.text}
+                </div>
+              )}
               <div className="divide-y divide-[#E2DFD7] sm:hidden">
                 {pagedCatalog.map((sku) => {
                   const lowStock = sku.stock_qty <= 10;
+                  const isEditing = editingSkuCode === sku.sku_code;
                   return (
                     <div key={sku.sku_code} className="space-y-2 p-4 text-xs">
                       <div className="flex items-start justify-between gap-2">
@@ -694,9 +747,53 @@ export default function LedgerPage() {
                           {sku.stock_qty} {sku.unit}s
                         </span>
                       </div>
-                      <div className="font-mono font-semibold text-[#161816]">
-                        ₹{sku.unit_price.toLocaleString("en-IN")} / {sku.unit}
-                      </div>
+                      {isEditing ? (
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-mono text-xs text-[#525651]">₹</span>
+                          <input
+                            type="number"
+                            min="1"
+                            step="0.01"
+                            value={editSellPrice}
+                            onChange={(e) => setEditSellPrice(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") void handleSaveSellPrice(sku.sku_code);
+                              if (e.key === "Escape") setEditingSkuCode(null);
+                            }}
+                            className="w-24 rounded border border-[#005588] bg-white px-2 py-1 font-mono text-xs text-[#161816] focus:outline-none"
+                            autoFocus
+                          />
+                          <button
+                            type="button"
+                            disabled={savingSkuPrice}
+                            onClick={() => void handleSaveSellPrice(sku.sku_code)}
+                            className="inline-flex items-center gap-1 rounded bg-[#1B4D3E] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#153E32] disabled:opacity-50"
+                          >
+                            <Check className="h-3 w-3" /> Save
+                          </button>
+                          <button
+                            type="button"
+                            disabled={savingSkuPrice}
+                            onClick={() => setEditingSkuCode(null)}
+                            className="inline-flex items-center rounded border border-[#D4CFC4] px-2 py-1 text-[11px] text-[#525651] hover:bg-[#F7F6F2]"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-2 font-mono font-semibold text-[#161816]">
+                          <span>
+                            ₹{sku.unit_price.toLocaleString("en-IN")} / {sku.unit}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleStartEditPrice(sku)}
+                            className="inline-flex items-center gap-1 rounded border border-[#D4CFC4] bg-[#F7F6F2] px-2 py-0.5 font-sans text-[11px] font-medium text-[#005588] hover:border-[#005588]"
+                          >
+                            <Pencil className="h-2.5 w-2.5" /> Edit
+                          </button>
+                        </div>
+                      )}
                       <div className="flex flex-wrap gap-1">
                         {sku.aliases.map((a) => (
                           <span
@@ -750,15 +847,62 @@ export default function LedgerPage() {
                             </div>
                           </td>
                           <td className="whitespace-nowrap px-4 py-3 font-mono font-semibold tabular-nums text-[#161816]">
-                            <div>
-                              <span className="inline-flex items-center">
-                                <IndianRupee className="h-3 w-3 text-[#525651]" />
-                                {sku.unit_price.toLocaleString("en-IN")}
-                              </span>{" "}
-                              <span className="font-sans text-[11px] font-normal text-[#525651]">
-                                / {sku.unit}
-                              </span>
-                            </div>
+                            {editingSkuCode === sku.sku_code ? (
+                              <div className="flex items-center gap-1">
+                                <span className="text-xs text-[#525651]">₹</span>
+                                <input
+                                  type="number"
+                                  min="1"
+                                  step="0.01"
+                                  value={editSellPrice}
+                                  onChange={(e) => setEditSellPrice(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Enter") void handleSaveSellPrice(sku.sku_code);
+                                    if (e.key === "Escape") setEditingSkuCode(null);
+                                  }}
+                                  className="w-20 rounded border border-[#005588] bg-white px-1.5 py-0.5 font-mono text-xs text-[#161816] focus:outline-none"
+                                  autoFocus
+                                />
+                                <button
+                                  type="button"
+                                  disabled={savingSkuPrice}
+                                  onClick={() => void handleSaveSellPrice(sku.sku_code)}
+                                  title="Save sell price"
+                                  className="inline-flex items-center rounded bg-[#1B4D3E] p-1 text-white hover:bg-[#153E32] disabled:opacity-50"
+                                >
+                                  <Check className="h-3 w-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={savingSkuPrice}
+                                  onClick={() => setEditingSkuCode(null)}
+                                  title="Cancel"
+                                  className="inline-flex items-center rounded border border-[#D4CFC4] p-1 text-[#525651] hover:bg-[#F7F6F2]"
+                                >
+                                  <X className="h-3 w-3" />
+                                </button>
+                              </div>
+                            ) : (
+                              <div className="flex items-center gap-2">
+                                <span>
+                                  <span className="inline-flex items-center">
+                                    <IndianRupee className="h-3 w-3 text-[#525651]" />
+                                    {sku.unit_price.toLocaleString("en-IN")}
+                                  </span>{" "}
+                                  <span className="font-sans text-[11px] font-normal text-[#525651]">
+                                    / {sku.unit}
+                                  </span>
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleStartEditPrice(sku)}
+                                  title="Edit sell price"
+                                  className="inline-flex items-center gap-0.5 rounded border border-[#E2DFD7] bg-[#F7F6F2] px-1.5 py-0.5 font-sans text-[10px] font-medium text-[#005588] hover:border-[#005588]"
+                                >
+                                  <Pencil className="h-2.5 w-2.5" /> Edit
+                                </button>
+                              </div>
+                            )}
                             {sku.cost_price !== undefined && (
                               <div className="text-[11px] font-normal text-[#525651]">
                                 Cost ₹{sku.cost_price.toLocaleString("en-IN")} · {sku.margin_pct ?? 16}%

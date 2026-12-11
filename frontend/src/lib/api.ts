@@ -345,6 +345,19 @@ export async function fetchCatalog(): Promise<CatalogItem[]> {
   return res.json();
 }
 
+export async function updateCatalogSellPrice(
+  skuCode: string,
+  unitPrice: number
+): Promise<CatalogItem> {
+  const res = await fetch(`${BACKEND_URL}/api/v1/catalog/${encodeURIComponent(skuCode)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ unit_price: unitPrice }),
+  });
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
+
 export async function fetchCustomers(): Promise<CustomerLedger[]> {
   const res = await fetch(`${BACKEND_URL}/api/v1/customers`, { cache: "no-store" });
   if (!res.ok) throw new Error("Failed to load customers");
