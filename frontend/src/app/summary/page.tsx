@@ -32,6 +32,7 @@ import {
   getOrdersExcelUrl,
   HealthStatus,
   sendDailySummaryWhatsApp,
+  sendExcelReportWhatsApp,
 } from "@/lib/api";
 
 function formatCurrency(val: number) {
@@ -104,6 +105,7 @@ export default function DailySummaryPage() {
   const [exportFrom, setExportFrom] = useState<string>(getLocalTodayIso);
   const [exportTo, setExportTo] = useState<string>(getLocalTodayIso);
   const [exportPeriod, setExportPeriod] = useState<"all" | "daily" | "weekly" | "monthly">("daily");
+  const [sendingExcel, setSendingExcel] = useState(false);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -209,6 +211,31 @@ export default function DailySummaryPage() {
       setDigestStatus(err instanceof Error ? err.message : "Failed to send WhatsApp digest");
     } finally {
       setSendingDigest(false);
+    }
+  };
+
+  const handleSendExcelOwner = async () => {
+    setSendingExcel(true);
+    setDigestStatus(null);
+    try {
+      const tzOffsetMinutes = -new Date().getTimezoneOffset();
+      const res = await sendExcelReportWhatsApp({
+        dateFrom: exportFrom,
+        dateTo: exportTo,
+        period: exportPeriod,
+        tzOffsetMinutes,
+      });
+      if (res.sent) {
+        setDigestStatus(`Excel report (${res.filename}) sent on WhatsApp to ${res.target_jid}`);
+      } else {
+        setDigestStatus(
+          res.delivery?.reason || "WhatsApp offline — Excel report generated, send skipped."
+        );
+      }
+    } catch (err: unknown) {
+      setDigestStatus(err instanceof Error ? err.message : "Failed to send Excel report to owner");
+    } finally {
+      setSendingExcel(false);
     }
   };
 
@@ -508,7 +535,7 @@ export default function DailySummaryPage() {
                   </code>
                 )}
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <a
                   href={getOrdersExcelUrl({
                     dateFrom: exportFrom,
@@ -521,6 +548,14 @@ export default function DailySummaryPage() {
                 >
                   <Download className="h-3 w-3" /> Excel (.xlsx)
                 </a>
+                <button
+                  type="button"
+                  onClick={handleSendExcelOwner}
+                  disabled={sendingExcel}
+                  className="tap-target inline-flex items-center gap-1.5 rounded-md bg-[#1B4D3E] px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-[#153E32] disabled:opacity-50"
+                >
+                  <Send className="h-3 w-3" /> {sendingExcel ? "Sending..." : "Send Excel to Owner"}
+                </button>
                 <a
                   href={getOrdersCsvUrl()}
                   download

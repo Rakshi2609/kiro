@@ -623,6 +623,30 @@ export function getOrdersExcelUrl(params?: {
   return `${BACKEND_URL}/api/v1/export/orders.xlsx${qStr ? `?${qStr}` : ""}`;
 }
 
+export async function sendExcelReportWhatsApp(params?: {
+  status?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  period?: "all" | "daily" | "weekly" | "monthly";
+  tzOffsetMinutes?: number;
+  ownerJid?: string;
+}) {
+  const res = await fetch(`${BACKEND_URL}/api/v1/export/orders/send`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      status: params?.status || undefined,
+      date_from: params?.dateFrom || undefined,
+      date_to: params?.dateTo || undefined,
+      period: params?.period || "daily",
+      tz_offset_minutes: params?.tzOffsetMinutes ?? 330,
+      owner_jid: params?.ownerJid || undefined,
+    }),
+  });
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
+
 export function getPurchaseBillsCsvUrl() {
   return `${BACKEND_URL}/api/v1/export/purchase-bills.csv`;
 }

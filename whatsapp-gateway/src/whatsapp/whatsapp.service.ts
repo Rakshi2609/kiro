@@ -220,7 +220,11 @@ export class WhatsAppService implements OnModuleInit {
     return this.getStatus();
   }
 
-  async sendMessage(jid: string, text: string) {
+  async sendMessage(
+    jid: string,
+    text: string,
+    opts?: { documentBase64?: string; fileName?: string; mimetype?: string },
+  ) {
     if (!this.sock || this.status !== 'connected') {
       return {
         sent: false,
@@ -239,8 +243,21 @@ export class WhatsAppService implements OnModuleInit {
     }
 
     try {
-      this.logger.log(`Sending WhatsApp message to ${normalizedJid} (${text.length} chars)`);
-      const sentMsg = await this.sock.sendMessage(normalizedJid, { text });
+      const hasDoc = Boolean(opts?.documentBase64);
+      this.logger.log(
+        `Sending WhatsApp ${hasDoc ? `document (${opts?.fileName || 'report.xlsx'})` : 'message'} to ${normalizedJid} (${text.length} chars)`,
+      );
+      const payload: any = hasDoc
+        ? {
+            document: Buffer.from(opts!.documentBase64!, 'base64'),
+            mimetype:
+              opts?.mimetype ||
+              'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            fileName: opts?.fileName || 'report.xlsx',
+            caption: text || undefined,
+          }
+        : { text };
+      const sentMsg = await this.sock.sendMessage(normalizedJid, payload);
       const msgId = sentMsg?.key?.id || null;
       this.logger.log(`WhatsApp message dispatched to ${normalizedJid} (id=${msgId})`);
       return {

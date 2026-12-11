@@ -1260,7 +1260,14 @@ async def update_owner_settings(
     return await get_owner_settings(db)
 
 
-async def send_whatsapp_gateway_message(jid: str, text: str) -> dict[str, Any]:
+async def send_whatsapp_gateway_message(
+    jid: str,
+    text: str,
+    *,
+    document_bytes: Optional[bytes] = None,
+    filename: Optional[str] = None,
+    mimetype: Optional[str] = None,
+) -> dict[str, Any]:
     if not jid:
         return {"sent": False, "reason": "No WhatsApp JID configured"}
     clean_jid = jid.strip()
@@ -1274,10 +1281,18 @@ async def send_whatsapp_gateway_message(jid: str, text: str) -> dict[str, Any]:
     if not settings.wa_gateway_url.strip():
         return {"sent": False, "simulated": True, "reason": "WhatsApp gateway URL disabled"}
     try:
-        async with httpx.AsyncClient(timeout=15.0) as client:
+        payload: dict[str, Any] = {"jid": clean_jid, "text": text}
+        if document_bytes is not None:
+            import base64
+            payload["documentBase64"] = base64.b64encode(document_bytes).decode("ascii")
+            payload["fileName"] = filename or "report.xlsx"
+            payload["mimetype"] = (
+                mimetype or "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            )
+        async with httpx.AsyncClient(timeout=20.0) as client:
             r = await client.post(
                 f"{settings.wa_gateway_url.rstrip('/')}/wa/send",
-                json={"jid": clean_jid, "text": text},
+                json=payload,
             )
             return r.json()
     except Exception as exc:

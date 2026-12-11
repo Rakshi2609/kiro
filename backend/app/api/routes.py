@@ -939,15 +939,15 @@ async def export_orders_csv(
     )
 
 
-@router.get("/export/orders.xlsx")
-async def export_orders_xlsx(
+async def _build_orders_xlsx_report(
+    db: AsyncSession,
+    *,
     status: Optional[str] = None,
     date_from: Optional[str] = None,
     date_to: Optional[str] = None,
     period: str = "all",
     tz_offset_minutes: int = 330,
-    db: AsyncSession = Depends(get_db),
-):
+) -> tuple[bytes, str, str]:
     period_norm = (period or "all").strip().lower()
     if period_norm not in {"all", "daily", "weekly", "monthly"}:
         raise HTTPException(status_code=400, detail="period must be one of: all, daily, weekly, monthly")
@@ -1012,7 +1012,11 @@ async def export_orders_xlsx(
         else:
             entry["pending_or_hold"] += 1
 
+    total_orders_count = 0
+    total_orders_value = 0.0
     for o, local_dt in filtered_orders:
+        total_orders_count += 1
+        total_orders_value += float(o.total_amount or 0.0)
         cust = customers.get(o.customer_id)
         dt_str = local_dt.strftime("%Y-%m-%d %H:%M") if local_dt else ""
         if local_dt:
@@ -1109,19 +1113,92 @@ async def export_orders_xlsx(
 
     xlsx_bytes = build_xlsx_workbook(ordered_sheets)
     range_tag = ""
+    range_human = "All Dates"
     if start_d and end_d:
         range_tag = f"-{start_d.isoformat()}-to-{end_d.isoformat()}"
+        range_human = f"{start_d.isoformat()} to {end_d.isoformat()}"
     elif start_d:
         range_tag = f"-from-{start_d.isoformat()}"
+        range_human = f"From {start_d.isoformat()}"
     elif end_d:
         range_tag = f"-until-{end_d.isoformat()}"
+        range_human = f"Until {end_d.isoformat()}"
     filename = f"kiro-orderdesk-{period_norm}{range_tag}.xlsx"
+    caption = (
+        f"Kiro OrderDesk Excel Report ({period_norm.capitalize()} · {range_human})\n"
+        f"Orders: {total_orders_count} | Total Value: Rs. {total_orders_value:,.2f}"
+    )
+    return xlsx_bytes, filename, caption
 
+
+@router.get("/export/orders.xlsx")
+async def export_orders_xlsx(
+    status: Optional[str] = None,
+    date_from: Optional[str] = None,
+    date_to: Optional[str] = None,
+    period: str = "all",
+    tz_offset_minutes: int = 330,
+    db: AsyncSession = Depends(get_db),
+):
+    xlsx_bytes, filename, _ = await _build_orders_xlsx_report(
+        db,
+        status=status,
+        date_from=date_from,
+        date_to=date_to,
+        period=period,
+        tz_offset_minutes=tz_offset_minutes,
+    )
     return Response(
         content=xlsx_bytes,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+
+class SendExcelReportPayload(BaseModel):
+    status: Optional[str] = None
+    date_from: Optional[str] = None
+    date_to: Optional[str] = None
+    period: str = "daily"
+    tz_offset_minutes: int = 330
+    owner_jid: Optional[str] = None
+
+
+@router.post("/export/orders/send")
+async def send_orders_xlsx_to_owner(
+    payload: SendExcelReportPayload,
+    db: AsyncSession = Depends(get_db),
+):
+    cfg = await get_owner_settings(db)
+    target_jid = (payload.owner_jid or cfg.get("owner_whatsapp_jid") or "").strip()
+    if not target_jid:
+        raise HTTPException(
+            status_code=400,
+            detail="Owner WhatsApp number is not configured. Set it in Settings first.",
+        )
+
+    xlsx_bytes, filename, caption = await _build_orders_xlsx_report(
+        db,
+        status=payload.status,
+        date_from=payload.date_from,
+        date_to=payload.date_to,
+        period=payload.period,
+        tz_offset_minutes=payload.tz_offset_minutes,
+    )
+    delivery = await send_whatsapp_gateway_message(
+        target_jid,
+        caption,
+        document_bytes=xlsx_bytes,
+        filename=filename,
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+    return {
+        "sent": bool(delivery.get("sent")),
+        "target_jid": target_jid,
+        "filename": filename,
+        "caption": caption,
+        "delivery": delivery,
+    }
 
 
 @router.get("/export/purchase-bills.csv")

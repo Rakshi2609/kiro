@@ -29,8 +29,21 @@ export class WhatsAppController {
   }
 
   @Post('send')
-  send(@Body() body: { jid: string; text: string }) {
-    return this.waService.sendMessage(body.jid, body.text);
+  send(
+    @Body()
+    body: {
+      jid: string;
+      text?: string;
+      documentBase64?: string;
+      fileName?: string;
+      mimetype?: string;
+    },
+  ) {
+    return this.waService.sendMessage(body.jid, body.text || '', {
+      documentBase64: body.documentBase64,
+      fileName: body.fileName,
+      mimetype: body.mimetype,
+    });
   }
 
   @Post('logout')
