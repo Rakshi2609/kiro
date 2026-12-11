@@ -50,16 +50,25 @@ def _build_fulfillment_reply(
     items_block = "\n".join(lines)
     note_line = f"\nDispatch Note: {note.strip()}" if note.strip() else ""
 
-    if lang in {"hinglish", "hindi", "marathi"}:
+    if lang in {"hinglish", "hindi", "urdu", "marathi"}:
         if stage == "approved":
-            head = f"Order Confirmed! {buyer_name} ji, aapka Order #{short_id} confirm ho gaya hai aur stock reserve kar diya gaya hai."
-            tail = "Dispatch hote hi aapko update bheja jayega."
+            head = (
+                f"Order Confirmed! Hi {buyer_name}, your Order #{short_id} is confirmed and inventory has been reserved.\n"
+                f"({buyer_name} ji, aapka Order #{short_id} confirm ho gaya hai aur stock reserve kar diya gaya hai.)"
+            )
+            tail = "We will send an update as soon as it is dispatched. (Dispatch hote hi update bheja jayega.)"
         elif stage == "dispatched":
-            head = f"Order Dispatched! {buyer_name} ji, aapka Order #{short_id} pack hokar dispatch ho chuka hai.{note_line}"
-            tail = "Delivery milne par zaroor batayein. Dhanyawad!"
+            head = (
+                f"Order Dispatched! Hi {buyer_name}, your Order #{short_id} has been packed and dispatched.{note_line}\n"
+                f"({buyer_name} ji, aapka Order #{short_id} pack hokar dispatch ho chuka hai.)"
+            )
+            tail = "Thank you for ordering with us! (Delivery milne par zaroor batayein. Dhanyawad!)"
         else:
-            head = f"Order Delivered! {buyer_name} ji, aapka Order #{short_id} deliver ho chuka hai.{note_line}"
-            tail = "Kiro OrderDesk ke saath order karne ke liye dhanyawad!"
+            head = (
+                f"Order Delivered! Hi {buyer_name}, your Order #{short_id} has been delivered.{note_line}\n"
+                f"({buyer_name} ji, aapka Order #{short_id} deliver ho chuka hai.)"
+            )
+            tail = "Thank you for your business! (Kiro OrderDesk ke saath order karne ke liye dhanyawad!)"
     else:
         if stage == "approved":
             head = f"Order Confirmed! Hi {buyer_name}, your Order #{short_id} is confirmed and inventory has been reserved."
@@ -312,6 +321,27 @@ async def process_inbound_message(
 
     # 5. Match each extracted item to SKU catalog via SIE Embeddings + Reranker
     raw_items = extracted.get("items") or []
+    if gate.decision == "CONTINUE_THREAD" and not raw_items:
+        prev_ord_res = await db.execute(
+            select(Order)
+            .where(Order.thread_id == thread.id)
+            .order_by(Order.created_at.desc())
+            .limit(1)
+        )
+        prev_order = prev_ord_res.scalar_one_or_none()
+        if prev_order and isinstance(prev_order.structured_json, dict):
+            carried: list[dict[str, Any]] = []
+            for prev_it in prev_order.structured_json.get("items", []):
+                if isinstance(prev_it, dict) and prev_it.get("raw_name"):
+                    carried.append(
+                        {
+                            "raw_name": prev_it["raw_name"],
+                            "qty": prev_it.get("requested_qty", prev_it.get("qty", 1)),
+                            "unit": prev_it.get("unit", "unit"),
+                        }
+                    )
+            if carried:
+                raw_items = carried
     matched_lines: list[dict[str, Any]] = []
     clarifications: list[str] = []
     stock_notes: list[str] = []

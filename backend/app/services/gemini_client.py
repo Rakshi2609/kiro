@@ -206,7 +206,11 @@ class GeminiService:
                     "Rule: Keep pack size, weight, volume, and container descriptors INSIDE raw_name "
                     '(e.g., "100 Maggi 48 peti aur 50 Fortune 5L jar" -> '
                     'items=[{"raw_name": "Maggi 48 peti", "qty": 100, "unit": "peti"}, '
-                    '{"raw_name": "Fortune 5L jar", "qty": 50, "unit": "jar"}]).\n\n'
+                    '{"raw_name": "Fortune 5L jar", "qty": 50, "unit": "jar"}]).\n'
+                    "Rule 2: If TEXT_INPUT is in Hindi/Urdu/regional script, transliterate or translate raw_name "
+                    "to clean Roman/English product words (e.g., 'chawal', 'maggi', 'atta').\n"
+                    "Rule 3: If THREAD_CONTEXT has active order items and TEXT_INPUT is a follow-up without new items "
+                    "(e.g., 'English', 'ok', 'yes', 'same'), carry forward the active items from THREAD_CONTEXT.\n\n"
                     f"THREAD_CONTEXT:\n{thread_context or 'None (New Chat)'}\n\n"
                     f"TEXT_INPUT:\n{text}"
                 )
@@ -258,7 +262,9 @@ class GeminiService:
                     '"delivery_window": null, "items": [{"raw_name": "string", "qty": number, "unit": "string"}]}\n'
                     "Keep pack size, weight, volume, and container descriptors INSIDE raw_name "
                     '(e.g., "100 Maggi 48 peti aur 50 Fortune 5L jar" -> '
-                    'raw_name="Maggi 48 peti" & raw_name="Fortune 5L jar").\n\n'
+                    'raw_name="Maggi 48 peti" & raw_name="Fortune 5L jar"). '
+                    "Transliterate Hindi/Urdu script raw_name to Roman/English words, and carry forward active items "
+                    "from THREAD_CONTEXT if TEXT is a short follow-up like 'English' or 'ok'.\n\n"
                     f"THREAD_CONTEXT: {thread_context or 'None'}\nTEXT: {text}"
                 )
                 sie_raw, sie_prov = sie_service.chat_text(sie_prompt, max_tokens=300, json_mode=True)
@@ -285,22 +291,34 @@ class GeminiService:
         total_amount: float,
     ) -> tuple[str, str, int]:
         t0 = time.perf_counter()
+        raw_lang = (language or "en").strip().lower()
+        effective_lang = "hinglish" if raw_lang in {"hindi", "urdu", "hi", "ur", "hinglish"} else raw_lang
+        lang_instruction = (
+            "clear English"
+            if effective_lang == "en"
+            else (
+                "bilingual English + Hinglish (Roman script ONLY — NEVER use Devanagari or Urdu/Arabic script)"
+                if effective_lang == "hinglish"
+                else f"bilingual English + {effective_lang}"
+            )
+        )
         if self.is_configured:
             try:
                 client = self._get_client()
                 prompt = (
-                    f"Write a short, warm, accurate B2B WhatsApp reply to {buyer_name} in language='{language}'.\n"
+                    f"Write a short, warm, accurate B2B WhatsApp reply to {buyer_name} in {lang_instruction}.\n"
                     f"Order Status: {order_status}\n"
                     f"Items: {items_summary}\n"
                     f"Total Amount: Rs. {total_amount:,.2f}\n"
                     f"Rule Check Explanation: {rule_explanation}\n"
                     f"Clarification Needed: {clarification_questions}\n\n"
                     "Rules:\n"
+                    "- ALWAYS include clear English alongside the buyer's language (if Hindi/Urdu, write it as Hinglish in Roman script, NEVER Devanagari/Urdu script).\n"
                     "- If status is 'needs_clarification', ask ONLY the clarification questions clearly (include the option prices if provided) without guessing.\n"
                     "- If status is 'held_credit', politely explain the credit limit hold with exact rupee amounts.\n"
                     "- If status is 'pending_approval', list each item with its unit price and line total, state the Grand Total (Rs.), and say distributor approval/dispatch confirmation will follow shortly.\n"
                     "- NEVER tell the buyer that any item is out of stock or disclose internal warehouse stock counts.\n"
-                    "- Keep it under 6 lines, crisp and natural for WhatsApp."
+                    "- Keep it under 7 lines, crisp and natural for WhatsApp."
                 )
                 resp = client.models.generate_content(
                     model=self.settings.gemini_fast_model,
@@ -318,10 +336,10 @@ class GeminiService:
         try:
             from app.services.sie_client import sie_service
             sie_prompt = (
-                f"Write a short, warm, accurate B2B WhatsApp reply to {buyer_name} in language='{language}'.\n"
+                f"Write a short, warm, accurate B2B WhatsApp reply to {buyer_name} in {lang_instruction}.\n"
                 f"Order Status: {order_status}\nItems: {items_summary}\nTotal: Rs. {total_amount:,.2f}\n"
                 f"Rule Note: {rule_explanation}\nClarifications: {clarification_questions}\n"
-                "Rules: Include unit prices & line totals if pending_approval, never disclose warehouse stock counts, max 5 lines."
+                "Rules: Always include English + buyer's language (Hinglish in Roman script for Hindi/Urdu, never Devanagari/Urdu script). Include unit prices & line totals if pending_approval, never disclose warehouse stock counts, max 6 lines."
             )
             sie_reply, sie_prov = sie_service.chat_text(sie_prompt, max_tokens=220, json_mode=False)
             if sie_reply:
@@ -330,25 +348,40 @@ class GeminiService:
             if not self.settings.demo_fallback_mode:
                 raise
 
-        # Deterministic multilingual templates
+        # Deterministic multilingual templates (always English + buyer's language in Roman/script)
         if order_status == "needs_clarification":
             q_text = " / ".join(clarification_questions)
-            if language == "marathi":
-                msg = f"Namaskar {buyer_name} ji! Order confirm karnyapurvi krupaya spashta kara: {q_text}"
-            elif language == "hindi":
-                msg = f"Namaste {buyer_name} ji! Order pakka karne se pehle kripya batayein: {q_text}"
+            if effective_lang == "marathi":
+                msg = (
+                    f"Hello {buyer_name}, please clarify before we confirm your order: {q_text}\n"
+                    f"(Namaskar {buyer_name} ji! Order confirm karnyapurvi krupaya spashta kara: {q_text})"
+                )
+            elif effective_lang == "hinglish":
+                msg = (
+                    f"Hello {buyer_name}, please clarify before we confirm your order: {q_text}\n"
+                    f"(Namaste {buyer_name} ji! Confirm karne se pehle please clarify karein: {q_text})"
+                )
             else:
-                msg = f"Namaste {buyer_name} ji! Confirm karne se pehle please clarify karein: {q_text}"
+                msg = f"Hello {buyer_name}, please clarify before we confirm your order: {q_text}"
         elif order_status == "held_credit":
-            if language == "hindi":
-                msg = f"Namaste {buyer_name} ji, aapka Rs. {total_amount:,.0f} ka order credit limit ke karan hold par hai ({rule_explanation}). Kripya payment settle karein ya quantity kam karein."
+            if effective_lang == "hinglish":
+                msg = (
+                    f"Hello {buyer_name}, your order of Rs. {total_amount:,.0f} is on credit hold ({rule_explanation}). Please clear dues or reduce quantity.\n"
+                    f"(Namaste {buyer_name} ji, aapka Rs. {total_amount:,.0f} ka order credit limit ke karan hold par hai — kripya payment settle karein ya quantity kam karein.)"
+                )
             else:
-                msg = f"Namaste {buyer_name} ji, order of Rs. {total_amount:,.0f} is on credit hold ({rule_explanation}). Please clear dues or reduce quantity."
+                msg = f"Hello {buyer_name}, your order of Rs. {total_amount:,.0f} is on credit hold ({rule_explanation}). Please clear dues or reduce quantity."
         else:
-            if language == "marathi":
-                msg = f"Namaskar {buyer_name} ji! Tumchi order ({items_summary}) Total Rs. {total_amount:,.0f} ghetli aahe. Approval nantar dispatch confirm karu."
-            elif language in {"hinglish", "hindi"}:
-                msg = f"Namaste {buyer_name} ji! Aapka order ({items_summary}) Total Rs. {total_amount:,.0f} note kar liya hai. {rule_explanation} Approval ke baad dispatch confirm karenge."
+            if effective_lang == "marathi":
+                msg = (
+                    f"Hello {buyer_name}, we received your order ({items_summary}) totaling Rs. {total_amount:,.0f}. Pending final approval.\n"
+                    f"(Namaskar {buyer_name} ji! Tumchi order Total Rs. {total_amount:,.0f} ghetli aahe. Approval nantar dispatch confirm karu.)"
+                )
+            elif effective_lang == "hinglish":
+                msg = (
+                    f"Hello {buyer_name}, we received your order ({items_summary}) totaling Rs. {total_amount:,.0f}. {rule_explanation} Pending final approval.\n"
+                    f"(Namaste {buyer_name} ji! Aapka order Total Rs. {total_amount:,.0f} note kar liya hai. Approval ke baad dispatch confirm karenge.)"
+                )
             else:
                 msg = f"Hello {buyer_name}, we received your order ({items_summary}) totaling Rs. {total_amount:,.0f}. {rule_explanation} Pending final approval."
 

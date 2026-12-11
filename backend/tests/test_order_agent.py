@@ -427,3 +427,82 @@ def test_offline_parse_order_hinglish_phrases():
         {"raw_name": "atta", "qty": 4, "unit": "unit"},
         {"raw_name": "cold drink", "qty": 2, "unit": "unit"},
     ]
+
+
+@pytest.mark.asyncio
+async def test_unlisted_catalog_item_returns_unmatched_not_random_sku():
+    from sqlalchemy import select
+    from app.db.models import SkuCatalog
+    from app.services.sku_matcher import match_sku_item
+
+    async with AsyncSessionLocal() as db:
+        has_skus = (await db.execute(select(SkuCatalog.id).limit(1))).scalar_one_or_none()
+    if not has_skus:
+        await seed_database()
+
+    async with AsyncSessionLocal() as db:
+        res = await match_sku_item(db, raw_name="double door refregirator", qty=1, unit="unit")
+        assert res["status"] == "unmatched"
+        assert res["candidates"] == []
+        assert "catalog mein available nahi hai" in res["clarification_question"]
+        assert "Parle-G" not in res["clarification_question"]
+
+
+@pytest.mark.asyncio
+async def test_continue_thread_carries_items_on_language_switch_and_bilingual_reply():
+    from sqlalchemy import select
+    from app.db.models import SkuCatalog
+    from app.services.gemini_client import GeminiService
+
+    async with AsyncSessionLocal() as db:
+        has_skus = (await db.execute(select(SkuCatalog.id).limit(1))).scalar_one_or_none()
+    if not has_skus:
+        await seed_database()
+
+    # 1. Verify bilingual English + Hinglish formatting (no Devanagari/Urdu script) for hindi/urdu
+    svc = GeminiService()
+    prev_key = svc.settings.gemini_api_key
+    svc.settings.gemini_api_key = ""
+    try:
+        from app.services.sie_client import sie_service
+        prev_sie = sie_service.settings.sie_api_key
+        sie_service.settings.sie_api_key = ""
+        try:
+            reply, _, _ = svc.draft_reply(
+                buyer_name="Tanush",
+                language="urdu",
+                order_status="needs_clarification",
+                items_summary="Pending clarification",
+                rule_explanation="Clarification required",
+                clarification_questions=["'chawal' mein kaunsa chahiye: Daawat vs India Gate?"],
+                total_amount=0.0,
+            )
+            assert "Hello Tanush" in reply
+            assert "Namaste Tanush ji" in reply
+        finally:
+            sie_service.settings.sie_api_key = prev_sie
+    finally:
+        svc.settings.gemini_api_key = prev_key
+
+    # 2. Verify CONTINUE_THREAD carries over items when user sends "English"
+    async with AsyncSessionLocal() as db:
+        r1 = await process_inbound_message(
+            db,
+            phone_jid="919999888877@s.whatsapp.net",
+            sender_name="TestBuyer",
+            input_format="text",
+            text="Naya order: 2 kg chawal aur 3 packet maggi chahiye",
+        )
+        assert r1["order_status"] == "needs_clarification"
+        assert len(r1["structured_json"]["items"]) >= 1
+
+        r2 = await process_inbound_message(
+            db,
+            phone_jid="919999888877@s.whatsapp.net",
+            sender_name="TestBuyer",
+            input_format="text",
+            text="English",
+        )
+        assert r2["gatekeeper"]["decision"] == "CONTINUE_THREAD"
+        assert len(r2["structured_json"]["items"]) >= 1
+        assert "Order items clear nahi aaye" not in r2["draft_reply"]

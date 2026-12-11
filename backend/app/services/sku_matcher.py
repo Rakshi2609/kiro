@@ -10,6 +10,7 @@ from app.services.sie_client import sie_service
 
 
 CONFIDENCE_THRESHOLD = 0.58
+UNMATCHED_THRESHOLD = 0.25
 AMBIGUITY_MARGIN = 0.06
 
 
@@ -165,6 +166,22 @@ async def match_sku_item(
             or (abs(best_conf - second_conf) < 0.03 and best_conf < 0.90)
         )
     )
+
+    if best_conf < UNMATCHED_THRESHOLD:
+        return {
+            "status": "unmatched",
+            "raw_name": raw_name,
+            "qty": qty,
+            "unit": unit,
+            "confidence": best_conf,
+            "candidates": [],
+            "provider": f"{embed_provider}+{rerank_provider}",
+            "latency_ms": rerank_ms,
+            "clarification_question": (
+                f"Item '{raw_name}' hamare catalog mein available nahi hai — "
+                "please catalog mein se koi item batayein ya exact product name confirm karein."
+            ),
+        }
 
     if best_conf < CONFIDENCE_THRESHOLD or is_vague_only:
         options_str = " vs ".join(
