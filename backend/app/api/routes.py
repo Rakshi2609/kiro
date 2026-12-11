@@ -953,6 +953,7 @@ async def _build_orders_xlsx_report(
         raise HTTPException(status_code=400, detail="period must be one of: all, daily, weekly, monthly")
 
     customers = {c.id: c for c in (await db.execute(select(Customer))).scalars().all()}
+    sku_map = {s.sku_code: s for s in (await db.execute(select(SkuCatalog))).scalars().all()}
     stmt = select(Order).order_by(Order.created_at.desc())
     if status:
         stmt = stmt.where(Order.status == status)
@@ -977,8 +978,12 @@ async def _build_orders_xlsx_report(
             "Requested Qty",
             "Filled Qty",
             "Unit",
-            "Unit Price (Rs)",
+            "Sell Price (Rs)",
+            "Cost Price (Rs)",
             "Line Total (Rs)",
+            "Total Cost (Rs)",
+            "Net Profit (Rs)",
+            "Margin %",
             "Order Total (Rs)",
             "Approved By",
         ]
@@ -987,8 +992,15 @@ async def _build_orders_xlsx_report(
     daily_agg: dict[str, dict[str, Any]] = {}
     weekly_agg: dict[str, dict[str, Any]] = {}
     monthly_agg: dict[str, dict[str, Any]] = {}
+    product_agg: dict[str, dict[str, Any]] = {}
 
-    def _bump(bucket_map: dict[str, dict[str, Any]], key: str, order_obj: Order, label: str = "") -> None:
+    def _bump(
+        bucket_map: dict[str, dict[str, Any]],
+        key: str,
+        order_obj: Order,
+        order_cost: float,
+        label: str = "",
+    ) -> None:
         entry = bucket_map.setdefault(
             key,
             {
@@ -999,6 +1011,8 @@ async def _build_orders_xlsx_report(
                 "rejected": 0,
                 "total_value": 0.0,
                 "confirmed_value": 0.0,
+                "total_cost": 0.0,
+                "net_profit": 0.0,
             },
         )
         entry["orders"] += 1
@@ -1007,6 +1021,8 @@ async def _build_orders_xlsx_report(
         if order_obj.status in {"approved", "dispatched", "delivered"}:
             entry["confirmed"] += 1
             entry["confirmed_value"] += amt
+            entry["total_cost"] += order_cost
+            entry["net_profit"] += (amt - order_cost)
         elif order_obj.status == "rejected":
             entry["rejected"] += 1
         else:
@@ -1014,25 +1030,19 @@ async def _build_orders_xlsx_report(
 
     total_orders_count = 0
     total_orders_value = 0.0
+    total_confirmed_revenue = 0.0
+    total_confirmed_cost = 0.0
+
     for o, local_dt in filtered_orders:
         total_orders_count += 1
         total_orders_value += float(o.total_amount or 0.0)
         cust = customers.get(o.customer_id)
         dt_str = local_dt.strftime("%Y-%m-%d %H:%M") if local_dt else ""
-        if local_dt:
-            ld = local_dt.date()
-            day_key = ld.isoformat()
-            iso_y, iso_w, _ = ld.isocalendar()
-            week_start = ld - timedelta(days=ld.weekday())
-            week_end = week_start + timedelta(days=6)
-            week_key = f"{iso_y}-W{iso_w:02d}"
-            week_range = f"{week_start.isoformat()} to {week_end.isoformat()}"
-            month_key = ld.strftime("%Y-%m")
-            _bump(daily_agg, day_key, o)
-            _bump(weekly_agg, week_key, o, label=week_range)
-            _bump(monthly_agg, month_key, o, label=ld.strftime("%b %Y"))
-
         items = o.structured_json.get("items") or []
+
+        order_cost_sum = 0.0
+        is_confirmed = o.status in {"approved", "dispatched", "delivered"}
+
         if not items:
             order_rows.append(
                 [
@@ -1049,67 +1059,204 @@ async def _build_orders_xlsx_report(
                     "",
                     0.0,
                     0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
                     round(float(o.total_amount or 0.0), 2),
                     o.approved_by or "",
                 ]
             )
-            continue
-        for line in items:
-            order_rows.append(
-                [
-                    o.id,
-                    dt_str,
-                    o.status,
-                    cust.business_name if cust else "",
-                    cust.name if cust else "",
-                    cust.city if cust else "",
-                    line.get("sku_code", ""),
-                    line.get("name", line.get("raw_name", "")),
-                    line.get("requested_qty", line.get("qty", 0)),
-                    line.get("filled_qty", line.get("qty", 0)),
-                    line.get("unit", ""),
-                    round(float(line.get("unit_price", 0) or 0), 2),
-                    round(float(line.get("line_total", 0) or 0), 2),
-                    round(float(o.total_amount or 0.0), 2),
-                    o.approved_by or "",
-                ]
-            )
+        else:
+            for line in items:
+                sku_code = line.get("sku_code", "")
+                sku_obj = sku_map.get(sku_code)
+                filled_q = float(line.get("filled_qty", line.get("qty", 0)) or 0)
+                sell_p = float(line.get("unit_price", 0) or 0)
+                cost_p = round(
+                    float(sku_obj.cost_price) if (sku_obj and sku_obj.cost_price) else sell_p * 0.84,
+                    2,
+                )
+                line_rev = round(float(line.get("line_total", filled_q * sell_p) or 0), 2)
+                line_cost = round(filled_q * cost_p, 2)
+                line_profit = round(line_rev - line_cost, 2)
+                line_margin = round((line_profit / line_rev) * 100, 1) if line_rev > 0 else 0.0
+                order_cost_sum += line_cost
+
+                order_rows.append(
+                    [
+                        o.id,
+                        dt_str,
+                        o.status,
+                        cust.business_name if cust else "",
+                        cust.name if cust else "",
+                        cust.city if cust else "",
+                        sku_code,
+                        line.get("name", line.get("raw_name", "")),
+                        line.get("requested_qty", line.get("qty", 0)),
+                        filled_q,
+                        line.get("unit", ""),
+                        round(sell_p, 2),
+                        cost_p,
+                        line_rev,
+                        line_cost,
+                        line_profit,
+                        line_margin,
+                        round(float(o.total_amount or 0.0), 2),
+                        o.approved_by or "",
+                    ]
+                )
+
+                if line.get("status", "matched") == "matched" and filled_q > 0 and o.status != "rejected":
+                    p_key = sku_code or line.get("name", line.get("raw_name", "Unknown"))
+                    p_entry = product_agg.setdefault(
+                        p_key,
+                        {
+                            "sku_code": sku_code,
+                            "name": line.get("name", line.get("raw_name", "")),
+                            "category": sku_obj.category if sku_obj else "",
+                            "unit": line.get("unit", ""),
+                            "qty_sold": 0.0,
+                            "unit_cost": cost_p,
+                            "revenue": 0.0,
+                            "cost": 0.0,
+                            "profit": 0.0,
+                            "order_ids": set(),
+                        },
+                    )
+                    p_entry["qty_sold"] += filled_q
+                    p_entry["revenue"] += line_rev
+                    p_entry["cost"] += line_cost
+                    p_entry["profit"] += line_profit
+                    p_entry["order_ids"].add(o.id)
+
+        if is_confirmed:
+            total_confirmed_revenue += float(o.total_amount or 0.0)
+            total_confirmed_cost += order_cost_sum
+
+        if local_dt:
+            ld = local_dt.date()
+            day_key = ld.isoformat()
+            iso_y, iso_w, _ = ld.isocalendar()
+            week_start = ld - timedelta(days=ld.weekday())
+            week_end = week_start + timedelta(days=6)
+            week_key = f"{iso_y}-W{iso_w:02d}"
+            week_range = f"{week_start.isoformat()} to {week_end.isoformat()}"
+            month_key = ld.strftime("%Y-%m")
+            _bump(daily_agg, day_key, o, order_cost_sum)
+            _bump(weekly_agg, week_key, o, order_cost_sum, label=week_range)
+            _bump(monthly_agg, month_key, o, order_cost_sum, label=ld.strftime("%b %Y"))
+
+    product_rows: list[list[Any]] = [
+        [
+            "SKU Code",
+            "Product Name",
+            "Category",
+            "Unit",
+            "Qty Sold",
+            "Avg Sell Price (Rs)",
+            "Unit Cost (Rs)",
+            "Total Revenue (Rs)",
+            "Total Cost (Rs)",
+            "Net Profit (Rs)",
+            "Margin %",
+            "Orders",
+        ]
+    ]
+    prod_qty_tot = 0.0
+    prod_rev_tot = 0.0
+    prod_cost_tot = 0.0
+    prod_prof_tot = 0.0
+    for p in sorted(product_agg.values(), key=lambda x: x["revenue"], reverse=True):
+        q = p["qty_sold"]
+        rev = round(p["revenue"], 2)
+        cst = round(p["cost"], 2)
+        prof = round(p["profit"], 2)
+        avg_sp = round(rev / q, 2) if q > 0 else 0.0
+        marg = round((prof / rev) * 100, 1) if rev > 0 else 0.0
+        prod_qty_tot += q
+        prod_rev_tot += rev
+        prod_cost_tot += cst
+        prod_prof_tot += prof
+        product_rows.append(
+            [
+                p["sku_code"],
+                p["name"],
+                p["category"],
+                p["unit"],
+                round(q, 2),
+                avg_sp,
+                p["unit_cost"],
+                rev,
+                cst,
+                prof,
+                marg,
+                len(p["order_ids"]),
+            ]
+        )
+    tot_marg = round((prod_prof_tot / prod_rev_tot) * 100, 1) if prod_rev_tot > 0 else 0.0
+    product_rows.append(
+        [
+            "TOTAL",
+            "",
+            "",
+            "",
+            round(prod_qty_tot, 2),
+            "",
+            "",
+            round(prod_rev_tot, 2),
+            round(prod_cost_tot, 2),
+            round(prod_prof_tot, 2),
+            tot_marg,
+            total_orders_count,
+        ]
+    )
 
     daily_rows: list[list[Any]] = [
-        ["Date", "Total Orders", "Approved / Dispatched", "Pending / Hold", "Rejected", "Total Value (Rs)", "Confirmed Value (Rs)"]
+        ["Date", "Total Orders", "Approved / Dispatched", "Pending / Hold", "Rejected", "Total Value (Rs)", "Confirmed Revenue (Rs)", "Total Cost (Rs)", "Net Profit (Rs)", "Margin %"]
     ]
     for k in sorted(daily_agg.keys(), reverse=True):
         v = daily_agg[k]
-        daily_rows.append([k, v["orders"], v["confirmed"], v["pending_or_hold"], v["rejected"], round(v["total_value"], 2), round(v["confirmed_value"], 2)])
+        cv = round(v["confirmed_value"], 2)
+        np = round(v["net_profit"], 2)
+        mg = round((np / cv) * 100, 1) if cv > 0 else 0.0
+        daily_rows.append([k, v["orders"], v["confirmed"], v["pending_or_hold"], v["rejected"], round(v["total_value"], 2), cv, round(v["total_cost"], 2), np, mg])
 
     weekly_rows: list[list[Any]] = [
-        ["Week", "Date Range", "Total Orders", "Approved / Dispatched", "Pending / Hold", "Rejected", "Total Value (Rs)", "Confirmed Value (Rs)"]
+        ["Week", "Date Range", "Total Orders", "Approved / Dispatched", "Pending / Hold", "Rejected", "Total Value (Rs)", "Confirmed Revenue (Rs)", "Total Cost (Rs)", "Net Profit (Rs)", "Margin %"]
     ]
     for k in sorted(weekly_agg.keys(), reverse=True):
         v = weekly_agg[k]
-        weekly_rows.append([k, v["label"], v["orders"], v["confirmed"], v["pending_or_hold"], v["rejected"], round(v["total_value"], 2), round(v["confirmed_value"], 2)])
+        cv = round(v["confirmed_value"], 2)
+        np = round(v["net_profit"], 2)
+        mg = round((np / cv) * 100, 1) if cv > 0 else 0.0
+        weekly_rows.append([k, v["label"], v["orders"], v["confirmed"], v["pending_or_hold"], v["rejected"], round(v["total_value"], 2), cv, round(v["total_cost"], 2), np, mg])
 
     monthly_rows: list[list[Any]] = [
-        ["Month", "Label", "Total Orders", "Approved / Dispatched", "Pending / Hold", "Rejected", "Total Value (Rs)", "Confirmed Value (Rs)"]
+        ["Month", "Label", "Total Orders", "Approved / Dispatched", "Pending / Hold", "Rejected", "Total Value (Rs)", "Confirmed Revenue (Rs)", "Total Cost (Rs)", "Net Profit (Rs)", "Margin %"]
     ]
     for k in sorted(monthly_agg.keys(), reverse=True):
         v = monthly_agg[k]
-        monthly_rows.append([k, v["label"], v["orders"], v["confirmed"], v["pending_or_hold"], v["rejected"], round(v["total_value"], 2), round(v["confirmed_value"], 2)])
+        cv = round(v["confirmed_value"], 2)
+        np = round(v["net_profit"], 2)
+        mg = round((np / cv) * 100, 1) if cv > 0 else 0.0
+        monthly_rows.append([k, v["label"], v["orders"], v["confirmed"], v["pending_or_hold"], v["rejected"], round(v["total_value"], 2), cv, round(v["total_cost"], 2), np, mg])
 
     sheet_map = {
+        "products": ("Products Sold", product_rows),
         "orders": ("Orders", order_rows),
         "daily": ("Daily Summary", daily_rows),
         "weekly": ("Weekly Summary", weekly_rows),
         "monthly": ("Monthly Summary", monthly_rows),
     }
     if period_norm == "daily":
-        ordered_sheets = [sheet_map["daily"], sheet_map["orders"], sheet_map["weekly"], sheet_map["monthly"]]
+        ordered_sheets = [sheet_map["daily"], sheet_map["products"], sheet_map["orders"], sheet_map["weekly"], sheet_map["monthly"]]
     elif period_norm == "weekly":
-        ordered_sheets = [sheet_map["weekly"], sheet_map["orders"], sheet_map["daily"], sheet_map["monthly"]]
+        ordered_sheets = [sheet_map["weekly"], sheet_map["products"], sheet_map["orders"], sheet_map["daily"], sheet_map["monthly"]]
     elif period_norm == "monthly":
-        ordered_sheets = [sheet_map["monthly"], sheet_map["orders"], sheet_map["daily"], sheet_map["weekly"]]
+        ordered_sheets = [sheet_map["monthly"], sheet_map["products"], sheet_map["orders"], sheet_map["daily"], sheet_map["weekly"]]
     else:
-        ordered_sheets = [sheet_map["orders"], sheet_map["daily"], sheet_map["weekly"], sheet_map["monthly"]]
+        ordered_sheets = [sheet_map["products"], sheet_map["orders"], sheet_map["daily"], sheet_map["weekly"], sheet_map["monthly"]]
 
     xlsx_bytes = build_xlsx_workbook(ordered_sheets)
     range_tag = ""
@@ -1124,9 +1271,11 @@ async def _build_orders_xlsx_report(
         range_tag = f"-until-{end_d.isoformat()}"
         range_human = f"Until {end_d.isoformat()}"
     filename = f"kiro-orderdesk-{period_norm}{range_tag}.xlsx"
+    confirmed_profit = round(total_confirmed_revenue - total_confirmed_cost, 2)
     caption = (
         f"Kiro OrderDesk Excel Report ({period_norm.capitalize()} · {range_human})\n"
-        f"Orders: {total_orders_count} | Total Value: Rs. {total_orders_value:,.2f}"
+        f"Orders: {total_orders_count} | Products Sold: {len(product_agg)} SKUs\n"
+        f"Order Value: Rs. {total_orders_value:,.2f} | Confirmed Net Profit: Rs. {confirmed_profit:,.2f}"
     )
     return xlsx_bytes, filename, caption
 
