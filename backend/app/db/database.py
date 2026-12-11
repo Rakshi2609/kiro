@@ -46,11 +46,20 @@ async def init_db() -> None:
             await conn.execute(
                 text("ALTER TABLE sku_catalog ADD COLUMN IF NOT EXISTS cost_price DOUBLE PRECISION DEFAULT 0.0")
             )
+            for tbl in ("customers", "sku_catalog", "conversation_threads", "orders", "purchase_bills"):
+                await conn.execute(
+                    text(f"ALTER TABLE {tbl} ADD COLUMN IF NOT EXISTS owner_user_id VARCHAR(64)")
+                )
         else:
             res = await conn.execute(text("PRAGMA table_info(sku_catalog)"))
             cols = {row[1] for row in res.fetchall()}
             if "cost_price" not in cols:
                 await conn.execute(text("ALTER TABLE sku_catalog ADD COLUMN cost_price FLOAT DEFAULT 0.0"))
+            for tbl in ("customers", "sku_catalog", "conversation_threads", "orders", "purchase_bills"):
+                tres = await conn.execute(text(f"PRAGMA table_info({tbl})"))
+                tcols = {row[1] for row in tres.fetchall()}
+                if "owner_user_id" not in tcols:
+                    await conn.execute(text(f"ALTER TABLE {tbl} ADD COLUMN owner_user_id VARCHAR(64)"))
 
 
 async def get_db() -> AsyncSession:

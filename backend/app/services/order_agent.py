@@ -262,6 +262,7 @@ async def process_inbound_message(
     media_mime: Optional[str] = None,
     wa_message_id: Optional[str] = None,
     transcript_hint: Optional[str] = None,
+    owner_user_id: Optional[str] = None,
 ) -> dict[str, Any]:
     """
     Full Track 1 Distributor OrderDesk pipeline:
@@ -275,12 +276,23 @@ async def process_inbound_message(
     """
     settings = get_settings()
 
-    # 1. Lookup or auto-create customer
-    res = await db.execute(select(Customer).where(Customer.phone_jid == phone_jid))
+    # 1. Lookup or auto-create customer (scoped by owner_user_id; prefix JID only if needed to avoid SQLite unique collision)
+    scoped_jid = f"{owner_user_id}:{phone_jid}" if owner_user_id else phone_jid
+    cust_cond = Customer.owner_user_id.is_(None) if owner_user_id is None else (Customer.owner_user_id == owner_user_id)
+    res = await db.execute(
+        select(Customer).where(
+            Customer.phone_jid.in_([phone_jid, scoped_jid]),
+            cust_cond,
+        )
+    )
     customer = res.scalar_one_or_none()
     if not customer:
+        # Check if bare phone_jid is already taken by another tenant (e.g. Guest)
+        existing_any = (await db.execute(select(Customer.id).where(Customer.phone_jid == phone_jid))).scalar_one_or_none()
+        store_jid = scoped_jid if (owner_user_id and existing_any) else phone_jid
         customer = Customer(
-            phone_jid=phone_jid,
+            owner_user_id=owner_user_id,
+            phone_jid=store_jid,
             name=sender_name or phone_jid.split("@")[0],
             business_name=f"{sender_name or 'New Buyer'} Store",
             preferred_language="hinglish",
@@ -333,7 +345,7 @@ async def process_inbound_message(
     gate_input_text = preprocessed_text or f"[{input_format} attachment]"
 
     # 3. Context Gatekeeper Agent
-    gate = await evaluate_context_gate(db, customer.id, gate_input_text)
+    gate = await evaluate_context_gate(db, customer.id, gate_input_text, owner_user_id=owner_user_id)
 
     if gate.decision == "CONTINUE_THREAD" and gate.thread is not None:
         thread = gate.thread
@@ -341,6 +353,7 @@ async def process_inbound_message(
     else:
         thread_title = (gate_input_text[:60] + "...") if len(gate_input_text) > 60 else gate_input_text
         thread = ConversationThread(
+            owner_user_id=owner_user_id,
             customer_id=customer.id,
             title=thread_title or f"{input_format.upper()} Order",
             status="open",
@@ -393,7 +406,8 @@ async def process_inbound_message(
 
     # 3b. Catalog / Sub-Category Browser Inquiry
     if input_format == "text":
-        sku_res = await db.execute(select(SkuCatalog).order_by(SkuCatalog.category, SkuCatalog.name))
+        sku_cond = SkuCatalog.owner_user_id.is_(None) if owner_user_id is None else (SkuCatalog.owner_user_id == owner_user_id)
+        sku_res = await db.execute(select(SkuCatalog).where(sku_cond).order_by(SkuCatalog.category, SkuCatalog.name))
         all_catalog_skus = list(sku_res.scalars().all())
         all_cats = sorted({s.category for s in all_catalog_skus if s.category})
         is_catalog_req, matched_cat = _detect_catalog_inquiry(gate_input_text, all_cats)
@@ -529,7 +543,7 @@ async def process_inbound_message(
             if any(ch.isdigit() for ch in unit) or unit.lower() in {"peti", "jar", "pouch", "carton", "tin", "can"}:
                 search_name = f"{raw_name} {unit}".strip()
 
-        match = await match_sku_item(db, raw_name=search_name, qty=qty, unit=unit)
+        match = await match_sku_item(db, raw_name=search_name, qty=qty, unit=unit, owner_user_id=owner_user_id)
         if match["status"] != "matched":
             clarifications.append(match["clarification_question"])
             matched_lines.append(match)
@@ -680,6 +694,7 @@ async def process_inbound_message(
             prior_ord.status = "superseded"
 
     order = Order(
+        owner_user_id=owner_user_id,
         thread_id=thread.id,
         customer_id=customer.id,
         status=order_status,
@@ -709,9 +724,11 @@ async def process_inbound_message(
             db,
             business_name=customer.business_name,
             stock_notes=stock_notes,
+            owner_user_id=owner_user_id,
         )
 
     return {
+        "owner_user_id": owner_user_id,
         "thread_id": thread.id,
         "message_id": inbound_msg.id,
         "order_id": order.id,
@@ -1221,13 +1238,14 @@ async def record_customer_payment(
     }
 
 
-async def get_owner_settings(db: AsyncSession) -> dict[str, Any]:
+async def get_owner_settings(db: AsyncSession, owner_user_id: Optional[str] = None) -> dict[str, Any]:
+    prefix = f"{owner_user_id}:" if owner_user_id else ""
     rows = (await db.execute(select(AppSetting))).scalars().all()
     kv = {r.key: r.value for r in rows}
     return {
-        "owner_whatsapp_jid": kv.get("owner_whatsapp_jid", ""),
-        "auto_notify_owner_alerts": kv.get("auto_notify_owner_alerts", "false").lower() == "true",
-        "auto_reply_whatsapp": kv.get("auto_reply_whatsapp", "true").lower() == "true",
+        "owner_whatsapp_jid": kv.get(f"{prefix}owner_whatsapp_jid", ""),
+        "auto_notify_owner_alerts": kv.get(f"{prefix}auto_notify_owner_alerts", "false").lower() == "true",
+        "auto_reply_whatsapp": kv.get(f"{prefix}auto_reply_whatsapp", "true").lower() == "true",
     }
 
 
@@ -1237,18 +1255,20 @@ async def update_owner_settings(
     owner_whatsapp_jid: Optional[str] = None,
     auto_notify_owner_alerts: Optional[bool] = None,
     auto_reply_whatsapp: Optional[bool] = None,
+    owner_user_id: Optional[str] = None,
 ) -> dict[str, Any]:
+    prefix = f"{owner_user_id}:" if owner_user_id else ""
     updates: dict[str, str] = {}
     if owner_whatsapp_jid is not None:
         raw = owner_whatsapp_jid.strip()
         if raw and "@" not in raw:
             digits = "".join(ch for ch in raw if ch.isdigit())
             raw = f"{digits}@s.whatsapp.net" if digits else ""
-        updates["owner_whatsapp_jid"] = raw
+        updates[f"{prefix}owner_whatsapp_jid"] = raw
     if auto_notify_owner_alerts is not None:
-        updates["auto_notify_owner_alerts"] = "true" if auto_notify_owner_alerts else "false"
+        updates[f"{prefix}auto_notify_owner_alerts"] = "true" if auto_notify_owner_alerts else "false"
     if auto_reply_whatsapp is not None:
-        updates["auto_reply_whatsapp"] = "true" if auto_reply_whatsapp else "false"
+        updates[f"{prefix}auto_reply_whatsapp"] = "true" if auto_reply_whatsapp else "false"
 
     for k, v in updates.items():
         existing = await db.get(AppSetting, k)
@@ -1257,7 +1277,7 @@ async def update_owner_settings(
         else:
             db.add(AppSetting(key=k, value=v))
     await db.commit()
-    return await get_owner_settings(db)
+    return await get_owner_settings(db, owner_user_id=owner_user_id)
 
 
 async def send_whatsapp_gateway_message(
@@ -1271,6 +1291,8 @@ async def send_whatsapp_gateway_message(
     if not jid:
         return {"sent": False, "reason": "No WhatsApp JID configured"}
     clean_jid = jid.strip()
+    if clean_jid.startswith("usr_") and ":" in clean_jid:
+        clean_jid = clean_jid.split(":", 1)[1]
     if clean_jid.startswith("9100000000"):
         return {
             "sent": False,
@@ -1310,7 +1332,7 @@ async def auto_dispatch_whatsapp_reply(
     the price-quoted draft reply (or clarification / hold notice) on WhatsApp without
     auto-committing stock or credit (approval remains human-in-the-loop).
     """
-    cfg = await get_owner_settings(db)
+    cfg = await get_owner_settings(db, owner_user_id=result.get("owner_user_id"))
     if not cfg.get("auto_reply_whatsapp", True):
         return {"sent": False, "skipped": "auto_reply_disabled"}
     if result.get("guard_status") != "PASS":
@@ -1340,8 +1362,9 @@ async def _maybe_notify_owner_stock_alert(
     *,
     business_name: str,
     stock_notes: list[str],
+    owner_user_id: Optional[str] = None,
 ) -> None:
-    cfg = await get_owner_settings(db)
+    cfg = await get_owner_settings(db, owner_user_id=owner_user_id)
     if not cfg["auto_notify_owner_alerts"] or not cfg["owner_whatsapp_jid"]:
         return
     msg = (

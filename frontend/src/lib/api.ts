@@ -3,6 +3,58 @@ export const BACKEND_URL =
 export const WA_GATEWAY_URL =
   process.env.NEXT_PUBLIC_WA_GATEWAY_URL || "http://localhost:3001";
 
+export interface AuthUser {
+  id: string;
+  name: string;
+  business_name: string;
+  phone_number: string;
+  phone_jid: string;
+  is_verified: boolean;
+  wa_session_id: string;
+}
+
+const AUTH_TOKEN_KEY = "kiro_auth_token";
+const AUTH_USER_KEY = "kiro_auth_user";
+
+export function getStoredAuthToken(): string {
+  if (typeof window === "undefined") return "";
+  return window.localStorage.getItem(AUTH_TOKEN_KEY) || "";
+}
+
+export function getStoredUser(): AuthUser | null {
+  if (typeof window === "undefined") return null;
+  const raw = window.localStorage.getItem(AUTH_USER_KEY);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as AuthUser;
+  } catch {
+    return null;
+  }
+}
+
+export function setStoredAuth(token: string, user: AuthUser) {
+  if (typeof window === "undefined") return;
+  window.localStorage.setItem(AUTH_TOKEN_KEY, token);
+  window.localStorage.setItem(AUTH_USER_KEY, JSON.stringify(user));
+  window.dispatchEvent(new Event("kiro-auth-changed"));
+}
+
+export function clearStoredAuth() {
+  if (typeof window === "undefined") return;
+  window.localStorage.removeItem(AUTH_TOKEN_KEY);
+  window.localStorage.removeItem(AUTH_USER_KEY);
+  window.dispatchEvent(new Event("kiro-auth-changed"));
+}
+
+function apiFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  const token = getStoredAuthToken();
+  const headers = new Headers(init.headers || {});
+  if (token && !headers.has("Authorization")) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+  return fetch(url, { ...init, headers });
+}
+
 export interface ThreadSummary {
   id: string;
   title: string;
@@ -320,19 +372,19 @@ export interface DailySummary {
 }
 
 export async function fetchHealth(): Promise<HealthStatus> {
-  const res = await fetch(`${BACKEND_URL}/api/v1/health`, { cache: "no-store" });
+  const res = await apiFetch(`${BACKEND_URL}/api/v1/health`, { cache: "no-store" });
   if (!res.ok) throw new Error("Backend offline");
   return res.json();
 }
 
 export async function fetchThreads(): Promise<ThreadSummary[]> {
-  const res = await fetch(`${BACKEND_URL}/api/v1/threads`, { cache: "no-store" });
+  const res = await apiFetch(`${BACKEND_URL}/api/v1/threads`, { cache: "no-store" });
   if (!res.ok) throw new Error("Failed to load threads");
   return res.json();
 }
 
 export async function fetchThreadDetail(threadId: string): Promise<ThreadDetail> {
-  const res = await fetch(`${BACKEND_URL}/api/v1/threads/${threadId}`, {
+  const res = await apiFetch(`${BACKEND_URL}/api/v1/threads/${threadId}`, {
     cache: "no-store",
   });
   if (!res.ok) throw new Error("Failed to load thread detail");
@@ -340,7 +392,7 @@ export async function fetchThreadDetail(threadId: string): Promise<ThreadDetail>
 }
 
 export async function fetchCatalog(): Promise<CatalogItem[]> {
-  const res = await fetch(`${BACKEND_URL}/api/v1/catalog`, { cache: "no-store" });
+  const res = await apiFetch(`${BACKEND_URL}/api/v1/catalog`, { cache: "no-store" });
   if (!res.ok) throw new Error("Failed to load catalog");
   return res.json();
 }
@@ -349,7 +401,7 @@ export async function updateCatalogSellPrice(
   skuCode: string,
   unitPrice: number
 ): Promise<CatalogItem> {
-  const res = await fetch(`${BACKEND_URL}/api/v1/catalog/${encodeURIComponent(skuCode)}`, {
+  const res = await apiFetch(`${BACKEND_URL}/api/v1/catalog/${encodeURIComponent(skuCode)}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ unit_price: unitPrice }),
@@ -359,13 +411,13 @@ export async function updateCatalogSellPrice(
 }
 
 export async function fetchCustomers(): Promise<CustomerLedger[]> {
-  const res = await fetch(`${BACKEND_URL}/api/v1/customers`, { cache: "no-store" });
+  const res = await apiFetch(`${BACKEND_URL}/api/v1/customers`, { cache: "no-store" });
   if (!res.ok) throw new Error("Failed to load customers");
   return res.json();
 }
 
 export async function runDemoCase(caseId: string) {
-  const res = await fetch(`${BACKEND_URL}/api/v1/demo-cases/${caseId}`, {
+  const res = await apiFetch(`${BACKEND_URL}/api/v1/demo-cases/${caseId}`, {
     method: "POST",
   });
   if (!res.ok) throw new Error(await res.text());
@@ -373,7 +425,7 @@ export async function runDemoCase(caseId: string) {
 }
 
 export async function simulateMessage(formData: FormData) {
-  const res = await fetch(`${BACKEND_URL}/api/v1/simulate`, {
+  const res = await apiFetch(`${BACKEND_URL}/api/v1/simulate`, {
     method: "POST",
     body: formData,
   });
@@ -386,7 +438,7 @@ export async function approveOrder(
   overrideReply?: string,
   approvedBy = "Distributor Ops"
 ) {
-  const res = await fetch(`${BACKEND_URL}/api/v1/orders/${orderId}/approve`, {
+  const res = await apiFetch(`${BACKEND_URL}/api/v1/orders/${orderId}/approve`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -408,7 +460,7 @@ export async function dispatchOrder(
   overrideReply?: string,
   dispatchedBy = "Distributor Ops"
 ) {
-  const res = await fetch(`${BACKEND_URL}/api/v1/orders/${orderId}/dispatch`, {
+  const res = await apiFetch(`${BACKEND_URL}/api/v1/orders/${orderId}/dispatch`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -426,7 +478,7 @@ export async function dispatchOrder(
 }
 
 export async function rejectOrder(orderId: string) {
-  const res = await fetch(`${BACKEND_URL}/api/v1/orders/${orderId}/reject`, {
+  const res = await apiFetch(`${BACKEND_URL}/api/v1/orders/${orderId}/reject`, {
     method: "POST",
   });
   if (!res.ok) {
@@ -448,7 +500,7 @@ export async function fetchDailySummary(params?: {
   }
   if (params?.scope) q.set("scope", params.scope);
   const qs = q.toString();
-  const res = await fetch(`${BACKEND_URL}/api/v1/daily-summary${qs ? `?${qs}` : ""}`, {
+  const res = await apiFetch(`${BACKEND_URL}/api/v1/daily-summary${qs ? `?${qs}` : ""}`, {
     cache: "no-store",
   });
   if (!res.ok) throw new Error("Failed to load daily summary");
@@ -470,13 +522,13 @@ export async function fetchInventoryAlerts(lookbackDays = 7): Promise<{
 }
 
 export async function fetchPurchaseBills(): Promise<PurchaseBill[]> {
-  const res = await fetch(`${BACKEND_URL}/api/v1/purchase-bills`, { cache: "no-store" });
+  const res = await apiFetch(`${BACKEND_URL}/api/v1/purchase-bills`, { cache: "no-store" });
   if (!res.ok) throw new Error("Failed to load purchase bills");
   return res.json();
 }
 
 export async function analyzePurchaseBill(formData: FormData): Promise<PurchaseBill> {
-  const res = await fetch(`${BACKEND_URL}/api/v1/purchase-bills/analyze`, {
+  const res = await apiFetch(`${BACKEND_URL}/api/v1/purchase-bills/analyze`, {
     method: "POST",
     body: formData,
   });
@@ -491,7 +543,7 @@ export async function confirmPurchaseBill(
   billId: string,
   items?: PurchaseBillItem[]
 ): Promise<PurchaseBill> {
-  const res = await fetch(`${BACKEND_URL}/api/v1/purchase-bills/${billId}/confirm`, {
+  const res = await apiFetch(`${BACKEND_URL}/api/v1/purchase-bills/${billId}/confirm`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(items ? { items } : {}),
@@ -504,7 +556,7 @@ export async function confirmPurchaseBill(
 }
 
 export async function deleteDraftPurchaseBill(billId: string) {
-  const res = await fetch(`${BACKEND_URL}/api/v1/purchase-bills/${billId}`, {
+  const res = await apiFetch(`${BACKEND_URL}/api/v1/purchase-bills/${billId}`, {
     method: "DELETE",
   });
   if (!res.ok) {
@@ -518,7 +570,7 @@ export async function resolveOrderItems(
   orderId: string,
   resolutions: Array<{ index: number; sku_code: string; qty?: number }>
 ) {
-  const res = await fetch(`${BACKEND_URL}/api/v1/orders/${orderId}/resolve-items`, {
+  const res = await apiFetch(`${BACKEND_URL}/api/v1/orders/${orderId}/resolve-items`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ resolutions }),
@@ -534,7 +586,7 @@ export async function recordCustomerPayment(
   customerId: string,
   payload: { amount: number; method?: string; reference?: string; note?: string }
 ) {
-  const res = await fetch(`${BACKEND_URL}/api/v1/customers/${customerId}/payment`, {
+  const res = await apiFetch(`${BACKEND_URL}/api/v1/customers/${customerId}/payment`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
@@ -553,13 +605,13 @@ export interface OwnerSettings {
 }
 
 export async function fetchOwnerSettings(): Promise<OwnerSettings> {
-  const res = await fetch(`${BACKEND_URL}/api/v1/owner-settings`, { cache: "no-store" });
+  const res = await apiFetch(`${BACKEND_URL}/api/v1/owner-settings`, { cache: "no-store" });
   if (!res.ok) throw new Error("Failed to load owner settings");
   return res.json();
 }
 
 export async function updateOwnerSettings(payload: Partial<OwnerSettings>): Promise<OwnerSettings> {
-  const res = await fetch(`${BACKEND_URL}/api/v1/owner-settings`, {
+  const res = await apiFetch(`${BACKEND_URL}/api/v1/owner-settings`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
@@ -578,7 +630,7 @@ export async function sendDailySummaryWhatsApp(params?: {
   if (params?.tzOffsetMinutes !== undefined) q.set("tz_offset_minutes", String(params.tzOffsetMinutes));
   if (params?.scope) q.set("scope", params.scope);
   const qs = q.toString();
-  const res = await fetch(`${BACKEND_URL}/api/v1/daily-summary/send-whatsapp${qs ? `?${qs}` : ""}`, {
+  const res = await apiFetch(`${BACKEND_URL}/api/v1/daily-summary/send-whatsapp${qs ? `?${qs}` : ""}`, {
     method: "POST",
   });
   if (!res.ok) {
@@ -601,7 +653,12 @@ export async function sendInventoryAlertsWhatsApp(lookbackDays = 7) {
 }
 
 export function getOrdersCsvUrl(status?: string) {
-  return `${BACKEND_URL}/api/v1/export/orders.csv${status ? `?status=${encodeURIComponent(status)}` : ""}`;
+  const qs = new URLSearchParams();
+  if (status) qs.set("status", status);
+  const token = getStoredAuthToken();
+  if (token) qs.set("token", token);
+  const qStr = qs.toString();
+  return `${BACKEND_URL}/api/v1/export/orders.csv${qStr ? `?${qStr}` : ""}`;
 }
 
 export function getOrdersExcelUrl(params?: {
@@ -619,6 +676,8 @@ export function getOrdersExcelUrl(params?: {
   if (params?.tzOffsetMinutes !== undefined) {
     qs.set("tz_offset_minutes", String(params.tzOffsetMinutes));
   }
+  const token = getStoredAuthToken();
+  if (token) qs.set("token", token);
   const qStr = qs.toString();
   return `${BACKEND_URL}/api/v1/export/orders.xlsx${qStr ? `?${qStr}` : ""}`;
 }
@@ -631,7 +690,7 @@ export async function sendExcelReportWhatsApp(params?: {
   tzOffsetMinutes?: number;
   ownerJid?: string;
 }) {
-  const res = await fetch(`${BACKEND_URL}/api/v1/export/orders/send`, {
+  const res = await apiFetch(`${BACKEND_URL}/api/v1/export/orders/send`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -649,4 +708,111 @@ export async function sendExcelReportWhatsApp(params?: {
 
 export function getPurchaseBillsCsvUrl() {
   return `${BACKEND_URL}/api/v1/export/purchase-bills.csv`;
+}
+
+export async function registerAccount(payload: {
+  name: string;
+  business_name: string;
+  phone_number: string;
+  password: string;
+}) {
+  const res = await fetch(`${BACKEND_URL}/api/v1/auth/register`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.detail || "Registration failed");
+  }
+  return res.json();
+}
+
+export async function requestOtp(phone_number: string) {
+  const res = await fetch(`${BACKEND_URL}/api/v1/auth/request-otp`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ phone_number }),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.detail || "Failed to send OTP");
+  }
+  return res.json();
+}
+
+export async function verifyOtp(payload: { phone_number: string; code: string }): Promise<{
+  token: string;
+  user: AuthUser;
+}> {
+  const res = await fetch(`${BACKEND_URL}/api/v1/auth/verify-otp`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.detail || "Invalid OTP");
+  }
+  return res.json();
+}
+
+export async function loginAccount(payload: { phone_number: string; password: string }) {
+  const res = await fetch(`${BACKEND_URL}/api/v1/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.detail || "Invalid credentials");
+  }
+  return res.json();
+}
+
+export async function logoutAccount() {
+  await apiFetch(`${BACKEND_URL}/api/v1/auth/logout`, { method: "POST" }).catch(() => {});
+  clearStoredAuth();
+}
+
+export async function createCatalogItem(payload: {
+  sku_code?: string;
+  name: string;
+  category: string;
+  pack_size: string;
+  unit: string;
+  unit_price: number;
+  cost_price?: number;
+  stock_qty: number;
+  aliases: string[];
+}): Promise<CatalogItem> {
+  const res = await apiFetch(`${BACKEND_URL}/api/v1/catalog`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.detail || "Failed to add product");
+  }
+  return res.json();
+}
+
+export async function seedStarterCatalog(): Promise<{ added: number; total: number }> {
+  const res = await apiFetch(`${BACKEND_URL}/api/v1/catalog/seed-starter`, {
+    method: "POST",
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.detail || "Failed to load starter catalog");
+  }
+  return res.json();
+}
+
+export async function deleteCatalogItem(skuCode: string) {
+  const res = await apiFetch(`${BACKEND_URL}/api/v1/catalog/${encodeURIComponent(skuCode)}`, {
+    method: "DELETE",
+  });
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
 }

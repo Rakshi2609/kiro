@@ -33,7 +33,7 @@ export class WhatsAppService implements OnModuleInit {
   private lastError: string | null = null;
 
   private readonly backendUrl = process.env.BACKEND_URL || 'http://localhost:8000';
-  private readonly sessionId = process.env.WA_SESSION_ID || 'default_distributor_session';
+  private sessionId = process.env.WA_SESSION_ID || 'default_distributor_session';
   private safeMode = (process.env.WHATSAPP_SAFE_MODE ?? 'true').toLowerCase() === 'true';
   private allowedJids: Set<string> = new Set(
     (process.env.WHATSAPP_ALLOWED_JIDS || '')
@@ -82,7 +82,10 @@ export class WhatsAppService implements OnModuleInit {
     return this.getStatus();
   }
 
-  async connect(options: { usePairingCode?: boolean; phoneNumber?: string } = {}) {
+  async connect(options: { usePairingCode?: boolean; phoneNumber?: string; sessionId?: string } = {}) {
+    if (options.sessionId && options.sessionId.trim()) {
+      this.sessionId = options.sessionId.trim();
+    }
     if (this.sock) {
       try {
         this.sock.end(undefined);
@@ -362,6 +365,7 @@ export class WhatsAppService implements OnModuleInit {
           phone_jid: remoteJid,
           sender_name: msg.pushName || remoteJid.split('@')[0],
           wa_message_id: msg.key.id,
+          session_id: this.sessionId,
           input_format: inputFormat,
           text: textBody,
           media_base64: mediaBase64,

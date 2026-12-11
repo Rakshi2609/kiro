@@ -7,14 +7,17 @@ import {
   BarChart3,
   Home,
   LayoutGrid,
+  LogIn,
+  LogOut,
   Menu,
   PackageSearch,
   RefreshCw,
   Settings,
+  User,
   X,
 } from "lucide-react";
 import { InstallAppButton } from "@/components/InstallAppButton";
-import { HealthStatus } from "@/lib/api";
+import { AuthUser, getStoredUser, HealthStatus, logoutAccount } from "@/lib/api";
 
 interface AppHeaderProps {
   health: HealthStatus | null;
@@ -32,7 +35,25 @@ const NAV_ITEMS = [
 export function AppHeader({ health, onRefresh }: AppHeaderProps) {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const waConnected = health?.whatsapp_gateway?.status === "connected";
+
+  useEffect(() => {
+    setAuthUser(getStoredUser());
+    const syncAuth = () => setAuthUser(getStoredUser());
+    window.addEventListener("kiro-auth-changed", syncAuth);
+    window.addEventListener("storage", syncAuth);
+    return () => {
+      window.removeEventListener("kiro-auth-changed", syncAuth);
+      window.removeEventListener("storage", syncAuth);
+    };
+  }, []);
+
+  const handleSignOut = async () => {
+    await logoutAccount();
+    setAuthUser(null);
+    window.location.href = "/login";
+  };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -103,8 +124,33 @@ export function AppHeader({ health, onRefresh }: AppHeaderProps) {
           </div>
 
           {/* Minimal Right Status */}
-          <div className="flex items-center gap-3 text-xs">
+          <div className="flex items-center gap-2.5 text-xs">
             <InstallAppButton variant="header" />
+            {authUser ? (
+              <div className="hidden items-center gap-2 sm:inline-flex">
+                <span className="inline-flex items-center gap-1 rounded-md border border-[#B9D6C9] bg-[#ECF5F0] px-2 py-1 font-semibold text-[#1B4D3E]">
+                  <User className="h-3 w-3" />
+                  <span className="max-w-[110px] truncate">{authUser.business_name}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void handleSignOut()}
+                  title="Sign out"
+                  className="tap-target inline-flex items-center gap-1 rounded-md border border-[#D4CFC4] px-2 py-1 font-medium text-[#525651] transition hover:border-[#161816] hover:text-[#161816]"
+                >
+                  <LogOut className="h-3 w-3" />
+                  <span>Sign Out</span>
+                </button>
+              </div>
+            ) : (
+              <Link
+                href="/login"
+                className="tap-target inline-flex items-center gap-1.5 rounded-md border border-[#005588]/30 bg-[#EDF4F8] px-2.5 py-1.5 font-semibold text-[#005588] transition hover:bg-[#005588] hover:text-white"
+              >
+                <LogIn className="h-3.5 w-3.5" />
+                <span>Sign In</span>
+              </Link>
+            )}
             <Link
               href="/settings"
               className="tap-target hidden items-center gap-2 font-medium text-[#525651] transition hover:text-[#161816] sm:inline-flex"

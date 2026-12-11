@@ -52,6 +52,14 @@ Kiro OrderDesk turns unstructured B2B WhatsApp orders (Hinglish texts, Marathi/H
   - Supports toggling live WhatsApp auto-reply (`app_settings.auto_reply_whatsapp`) across incoming messages, simulations, and DB-backed demo cases, followed by one-click human approval (**Confirm Order**), dispatch updates with vehicle/ETA notes (**Confirm Dispatch**), and delivery receipts (**Mark Delivered**) pushed back to the buyer on WhatsApp.
 - **SIE Guard & Customer Stockout Shield:**
   - Verifies every outgoing reply with `Qwen/Qwen3Guard-Gen-4B` plus policy rules that keep stockout/shortage alerts internal for the distributor owner and block false confirmations on credit-held or rejected orders.
+- **Guest Demo + Multi-Tenant Distributor Accounts (WhatsApp OTP):**
+  - Preserves the pre-seeded **Guest Demo** workspace untouched (`owner_user_id = NULL`), while `/login` lets new distributors register with their name, business name, and WhatsApp number, receive a 6-digit OTP from the connected WhatsApp gateway, link their own WhatsApp session in `/settings`, and manage their own catalog (`/ledger` — add products, edit sell prices, delete, or load a starter catalog).
+- **Categorized WhatsApp Catalog Browser & Unlisted Item Guard:**
+  - Buyers asking `"Share me catalog"` receive a category-grouped overview and can reply with any category (e.g., `Biscuits`, `Instant Noodles`) to browse items and prices; unlisted items (below `0.25` confidence) clearly report unavailability instead of guessing unrelated SKUs.
+- **Date-Range Excel (`.xlsx`) Profit Reports & Owner WhatsApp Delivery:**
+  - Export multi-sheet `.xlsx` workbooks (`Products Sold`, `Orders`, `Daily Summary`, `Weekly Summary`, `Monthly Summary`) filtered by `From` / `To` date range with cost price, net profit, and margin %, or send the `.xlsx` report directly to the owner on WhatsApp from `/summary`.
+- **Installable PWA:**
+  - Includes Web App Manifest (`manifest.webmanifest`), Service Worker (`sw.js`), app icons, and a visible **Install App** button across desktop and mobile.
 - **Credit Holds & Buyer Payment Release:**
   - Enforces `credit_limit - outstanding_balance` rules (`held_credit` status with rupee math explanation). Recording a payment in `/ledger` (`POST /api/v1/customers/{id}/payment`) automatically reduces outstanding balance and unlocks eligible held orders.
 - **Purchase Bill Analyzer & Margin Estimator:**

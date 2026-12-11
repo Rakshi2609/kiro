@@ -1,6 +1,6 @@
 import re
 from difflib import SequenceMatcher
-from typing import Any
+from typing import Any, Optional
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -52,6 +52,7 @@ async def match_sku_item(
     raw_name: str,
     qty: int,
     unit: str,
+    owner_user_id: Optional[str] = None,
 ) -> dict[str, Any]:
     """
     Matches a messy Hindi/Marathi/Hinglish SKU phrase to the distributor catalog:
@@ -59,7 +60,9 @@ async def match_sku_item(
       2. SIE cross-encoder reranking (`score`)
       3. Confidence + top-2 margin check -> triggers clarification instead of guessing!
     """
-    res = await db.execute(select(SkuCatalog))
+    owner_col = SkuCatalog.owner_user_id
+    stmt = select(SkuCatalog).where(owner_col.is_(None) if owner_user_id is None else (owner_col == owner_user_id))
+    res = await db.execute(stmt)
     all_skus = res.scalars().all()
     if not all_skus:
         return {

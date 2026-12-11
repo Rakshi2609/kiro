@@ -16,6 +16,7 @@ from app.core.config import get_settings
 from app.db.database import get_db
 from app.db.models import (
     AgentTrace,
+    AuthSession,
     ConversationThread,
     Customer,
     Message,
@@ -23,7 +24,19 @@ from app.db.models import (
     PaymentRecord,
     PurchaseBill,
     SkuCatalog,
+    UserAccount,
     WhatsAppAuthSession,
+    gen_id,
+)
+from app.services.auth import (
+    create_and_send_otp,
+    create_auth_session,
+    get_current_user_optional,
+    hash_password,
+    normalize_phone_and_jid,
+    owner_filter,
+    verify_otp_code,
+    verify_password,
 )
 from app.services.daily_summary import build_daily_summary, compute_demand_stock_alerts
 from app.services.excel_export import build_xlsx_workbook
@@ -58,6 +71,7 @@ class WhatsAppIngestPayload(BaseModel):
     phone_jid: str
     sender_name: str = "WhatsApp Buyer"
     wa_message_id: Optional[str] = None
+    session_id: Optional[str] = None
     input_format: str = "text"
     text: str = ""
     media_base64: Optional[str] = None
@@ -143,6 +157,16 @@ async def ingest_whatsapp(payload: WhatsAppIngestPayload, db: AsyncSession = Dep
         media_bytes = base64.b64decode(payload.media_base64, validate=True) if payload.media_base64 else None
     except (binascii.Error, ValueError) as exc:
         raise HTTPException(status_code=400, detail=f"Invalid media_base64 payload: {exc}")
+
+    owner_user_id: Optional[str] = None
+    if payload.session_id and payload.session_id != "default_distributor_session":
+        u_res = await db.execute(
+            select(UserAccount).where(UserAccount.wa_session_id == payload.session_id)
+        )
+        acct = u_res.scalar_one_or_none()
+        if acct:
+            owner_user_id = acct.id
+
     result = await process_inbound_message(
         db,
         phone_jid=payload.phone_jid,
@@ -153,6 +177,7 @@ async def ingest_whatsapp(payload: WhatsAppIngestPayload, db: AsyncSession = Dep
         media_filename=payload.media_filename,
         media_mime=payload.media_mime,
         wa_message_id=payload.wa_message_id,
+        owner_user_id=owner_user_id,
     )
     return await _finalize_inbound_result(db, phone_jid=payload.phone_jid, result=result)
 
@@ -186,16 +211,21 @@ async def simulate_order(
     text: str = Form(""),
     transcript_hint: str = Form(""),
     file: Optional[UploadFile] = File(None),
+    user: Optional[UserAccount] = Depends(get_current_user_optional),
     db: AsyncSession = Depends(get_db),
 ):
+    uid = user.id if user else None
     resolved_jid = phone_jid.strip()
     resolved_name = sender_name.strip() or "Somil"
     if not resolved_jid or resolved_jid.startswith("9100000000"):
-        resolved_jid, resolved_name = await _resolve_buyer_from_db(
-            db,
-            preferred_name=resolved_name,
-            fallback_jid=resolved_jid or "910000000006@s.whatsapp.net",
-        )
+        if uid is None:
+            resolved_jid, resolved_name = await _resolve_buyer_from_db(
+                db,
+                preferred_name=resolved_name,
+                fallback_jid=resolved_jid or "910000000006@s.whatsapp.net",
+            )
+        else:
+            resolved_jid = resolved_jid or "910000000006@s.whatsapp.net"
     media_bytes = await file.read() if file else None
     media_filename = file.filename if file else None
     media_mime = file.content_type if file else None
@@ -209,6 +239,7 @@ async def simulate_order(
         media_filename=media_filename,
         media_mime=media_mime,
         transcript_hint=transcript_hint or None,
+        owner_user_id=uid,
     )
     return await _finalize_inbound_result(db, phone_jid=resolved_jid, result=result)
 
@@ -316,8 +347,16 @@ async def run_single_demo_case(case_id: str, db: AsyncSession = Depends(get_db))
 
 
 @router.get("/threads")
-async def list_threads(db: AsyncSession = Depends(get_db)):
-    stmt = select(ConversationThread).order_by(ConversationThread.last_activity_at.desc())
+async def list_threads(
+    user: Optional[UserAccount] = Depends(get_current_user_optional),
+    db: AsyncSession = Depends(get_db),
+):
+    uid = user.id if user else None
+    stmt = (
+        select(ConversationThread)
+        .where(owner_filter(ConversationThread.owner_user_id, uid))
+        .order_by(ConversationThread.last_activity_at.desc())
+    )
     res = await db.execute(stmt)
     threads = res.scalars().all()
     out = []
@@ -371,9 +410,14 @@ async def list_threads(db: AsyncSession = Depends(get_db)):
 
 
 @router.get("/threads/{thread_id}")
-async def get_thread_detail(thread_id: str, db: AsyncSession = Depends(get_db)):
+async def get_thread_detail(
+    thread_id: str,
+    user: Optional[UserAccount] = Depends(get_current_user_optional),
+    db: AsyncSession = Depends(get_db),
+):
+    uid = user.id if user else None
     thread = await db.get(ConversationThread, thread_id)
-    if not thread:
+    if not thread or thread.owner_user_id != uid:
         raise HTTPException(status_code=404, detail="Thread not found")
     customer = await db.get(Customer, thread.customer_id)
     msgs_res = await db.execute(
@@ -527,6 +571,7 @@ async def get_daily_summary(
     date: Optional[str] = None,
     tz_offset_minutes: int = 330,
     scope: str = "day",
+    user: Optional[UserAccount] = Depends(get_current_user_optional),
     db: AsyncSession = Depends(get_db),
 ):
     try:
@@ -535,14 +580,23 @@ async def get_daily_summary(
             target_date=date,
             tz_offset_minutes=tz_offset_minutes,
             scope=scope,
+            owner_user_id=user.id if user else None,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=f"Invalid date format (expected YYYY-MM-DD): {exc}")
 
 
 @router.get("/catalog")
-async def get_catalog(db: AsyncSession = Depends(get_db)):
-    res = await db.execute(select(SkuCatalog).order_by(SkuCatalog.sku_code))
+async def get_catalog(
+    user: Optional[UserAccount] = Depends(get_current_user_optional),
+    db: AsyncSession = Depends(get_db),
+):
+    uid = user.id if user else None
+    res = await db.execute(
+        select(SkuCatalog)
+        .where(owner_filter(SkuCatalog.owner_user_id, uid))
+        .order_by(SkuCatalog.sku_code)
+    )
     out = []
     for s in res.scalars().all():
         cost_p = round(float(s.cost_price or s.unit_price * 0.84), 2)
@@ -568,23 +622,19 @@ class CatalogPriceUpdatePayload(BaseModel):
     unit_price: float
 
 
-@router.patch("/catalog/{sku_code}")
-async def update_catalog_sell_price(
-    sku_code: str,
-    payload: CatalogPriceUpdatePayload,
-    db: AsyncSession = Depends(get_db),
-):
-    if payload.unit_price <= 0:
-        raise HTTPException(status_code=400, detail="Sell price must be greater than 0")
-    res = await db.execute(select(SkuCatalog).where(SkuCatalog.sku_code == sku_code))
-    sku = res.scalar_one_or_none()
-    if not sku:
-        raise HTTPException(status_code=404, detail=f"SKU '{sku_code}' not found")
+class CatalogCreatePayload(BaseModel):
+    sku_code: Optional[str] = None
+    name: str
+    category: str = "General"
+    pack_size: str = "1 unit"
+    unit: str = "unit"
+    unit_price: float
+    cost_price: Optional[float] = None
+    stock_qty: int = 50
+    aliases: list[str] = []
 
-    sku.unit_price = round(float(payload.unit_price), 2)
-    await db.commit()
-    await db.refresh(sku)
 
+def _serialize_sku(sku: SkuCatalog) -> dict[str, Any]:
     cost_p = round(float(sku.cost_price or sku.unit_price * 0.84), 2)
     margin_pct = round(((sku.unit_price - cost_p) / sku.unit_price) * 100, 1) if sku.unit_price > 0 else 0.0
     return {
@@ -601,9 +651,151 @@ async def update_catalog_sell_price(
     }
 
 
+@router.post("/catalog")
+async def create_catalog_item(
+    payload: CatalogCreatePayload,
+    user: Optional[UserAccount] = Depends(get_current_user_optional),
+    db: AsyncSession = Depends(get_db),
+):
+    uid = user.id if user else None
+    if payload.unit_price <= 0:
+        raise HTTPException(status_code=400, detail="Sell price must be greater than 0")
+    if not payload.name.strip():
+        raise HTTPException(status_code=400, detail="Product name is required")
+
+    raw_code = (payload.sku_code or "").strip().upper()
+    if not raw_code:
+        slug = "".join(ch if ch.isalnum() else "-" for ch in payload.name.upper()).strip("-")[:12]
+        raw_code = f"{slug or 'ITEM'}-{gen_id('S')[-4:].upper()}"
+    if uid:
+        existing_any = (await db.execute(select(SkuCatalog.id).where(SkuCatalog.sku_code == raw_code))).scalar_one_or_none()
+        if existing_any:
+            raw_code = f"{uid[-4:].upper()}-{raw_code}"
+
+    cost_p = round(float(payload.cost_price), 2) if payload.cost_price is not None else round(float(payload.unit_price) * 0.84, 2)
+    aliases = [a.strip() for a in (payload.aliases or []) if a.strip()] or [payload.name.strip().lower()]
+    embed_txt = f"{payload.name} | {payload.category} | {payload.pack_size} | {', '.join(aliases)}"
+    vec, _, _ = sie_service.encode_text(embed_txt, is_query=False)
+
+    sku = SkuCatalog(
+        owner_user_id=uid,
+        sku_code=raw_code,
+        name=payload.name.strip(),
+        category=payload.category.strip() or "General",
+        pack_size=payload.pack_size.strip() or "1 unit",
+        unit=payload.unit.strip() or "unit",
+        unit_price=round(float(payload.unit_price), 2),
+        cost_price=cost_p,
+        stock_qty=max(0, int(payload.stock_qty)),
+        aliases=aliases,
+        embedding=vec,
+    )
+    db.add(sku)
+    await db.commit()
+    await db.refresh(sku)
+    return _serialize_sku(sku)
+
+
+@router.post("/catalog/seed-starter")
+async def seed_starter_catalog_for_user(
+    user: Optional[UserAccount] = Depends(get_current_user_optional),
+    db: AsyncSession = Depends(get_db),
+):
+    if user is None:
+        raise HTTPException(status_code=400, detail="Starter catalog import is for registered accounts.")
+    existing = (
+        await db.execute(select(SkuCatalog).where(SkuCatalog.owner_user_id == user.id))
+    ).scalars().all()
+    if existing:
+        return {"added": 0, "total": len(existing)}
+
+    guest_skus = (
+        await db.execute(select(SkuCatalog).where(SkuCatalog.owner_user_id.is_(None)).limit(25))
+    ).scalars().all()
+    prefix = user.id[-4:].upper()
+    added = 0
+    for g in guest_skus:
+        code = f"{prefix}-{g.sku_code}"
+        if (await db.execute(select(SkuCatalog.id).where(SkuCatalog.sku_code == code))).scalar_one_or_none():
+            continue
+        db.add(
+            SkuCatalog(
+                owner_user_id=user.id,
+                sku_code=code,
+                name=g.name,
+                category=g.category,
+                pack_size=g.pack_size,
+                unit=g.unit,
+                unit_price=g.unit_price,
+                cost_price=g.cost_price,
+                stock_qty=g.stock_qty,
+                aliases=list(g.aliases or []),
+                embedding=list(g.embedding) if g.embedding else None,
+            )
+        )
+        added += 1
+    await db.commit()
+    return {"added": added, "total": added}
+
+
+@router.patch("/catalog/{sku_code}")
+async def update_catalog_sell_price(
+    sku_code: str,
+    payload: CatalogPriceUpdatePayload,
+    user: Optional[UserAccount] = Depends(get_current_user_optional),
+    db: AsyncSession = Depends(get_db),
+):
+    uid = user.id if user else None
+    if payload.unit_price <= 0:
+        raise HTTPException(status_code=400, detail="Sell price must be greater than 0")
+    res = await db.execute(
+        select(SkuCatalog).where(
+            SkuCatalog.sku_code == sku_code,
+            owner_filter(SkuCatalog.owner_user_id, uid),
+        )
+    )
+    sku = res.scalar_one_or_none()
+    if not sku:
+        raise HTTPException(status_code=404, detail=f"SKU '{sku_code}' not found")
+
+    sku.unit_price = round(float(payload.unit_price), 2)
+    await db.commit()
+    await db.refresh(sku)
+    return _serialize_sku(sku)
+
+
+@router.delete("/catalog/{sku_code}")
+async def delete_catalog_item(
+    sku_code: str,
+    user: Optional[UserAccount] = Depends(get_current_user_optional),
+    db: AsyncSession = Depends(get_db),
+):
+    uid = user.id if user else None
+    res = await db.execute(
+        select(SkuCatalog).where(
+            SkuCatalog.sku_code == sku_code,
+            owner_filter(SkuCatalog.owner_user_id, uid),
+        )
+    )
+    sku = res.scalar_one_or_none()
+    if not sku:
+        raise HTTPException(status_code=404, detail=f"SKU '{sku_code}' not found")
+    await db.delete(sku)
+    await db.commit()
+    return {"deleted": True, "sku_code": sku_code}
+
+
 @router.get("/inventory/alerts")
-async def get_inventory_alerts(lookback_days: int = 7, db: AsyncSession = Depends(get_db)):
-    alerts = await compute_demand_stock_alerts(db, lookback_days=max(1, min(30, lookback_days)))
+async def get_inventory_alerts(
+    lookback_days: int = 7,
+    user: Optional[UserAccount] = Depends(get_current_user_optional),
+    db: AsyncSession = Depends(get_db),
+):
+    alerts = await compute_demand_stock_alerts(
+        db,
+        lookback_days=max(1, min(30, lookback_days)),
+        owner_user_id=user.id if user else None,
+    )
     return {
         "lookback_days": lookback_days,
         "alert_count": len(alerts),
@@ -613,8 +805,17 @@ async def get_inventory_alerts(lookback_days: int = 7, db: AsyncSession = Depend
 
 
 @router.get("/purchase-bills")
-async def list_purchase_bills(db: AsyncSession = Depends(get_db)):
-    res = await db.execute(select(PurchaseBill).order_by(PurchaseBill.created_at.desc()).limit(30))
+async def list_purchase_bills(
+    user: Optional[UserAccount] = Depends(get_current_user_optional),
+    db: AsyncSession = Depends(get_db),
+):
+    uid = user.id if user else None
+    res = await db.execute(
+        select(PurchaseBill)
+        .where(owner_filter(PurchaseBill.owner_user_id, uid))
+        .order_by(PurchaseBill.created_at.desc())
+        .limit(30)
+    )
     return [serialize_purchase_bill(b) for b in res.scalars().all()]
 
 
@@ -731,13 +932,17 @@ async def list_customer_payments(customer_id: str, db: AsyncSession = Depends(ge
 
 
 @router.get("/owner-settings")
-async def get_owner_settings_endpoint(db: AsyncSession = Depends(get_db)):
-    return await get_owner_settings(db)
+async def get_owner_settings_endpoint(
+    user: Optional[UserAccount] = Depends(get_current_user_optional),
+    db: AsyncSession = Depends(get_db),
+):
+    return await get_owner_settings(db, owner_user_id=user.id if user else None)
 
 
 @router.put("/owner-settings")
 async def update_owner_settings_endpoint(
     payload: OwnerSettingsPayload,
+    user: Optional[UserAccount] = Depends(get_current_user_optional),
     db: AsyncSession = Depends(get_db),
 ):
     return await update_owner_settings(
@@ -745,6 +950,7 @@ async def update_owner_settings_endpoint(
         owner_whatsapp_jid=payload.owner_whatsapp_jid,
         auto_notify_owner_alerts=payload.auto_notify_owner_alerts,
         auto_reply_whatsapp=payload.auto_reply_whatsapp,
+        owner_user_id=user.id if user else None,
     )
 
 
@@ -753,16 +959,18 @@ async def send_daily_summary_whatsapp(
     date: Optional[str] = None,
     tz_offset_minutes: int = 330,
     scope: str = "day",
+    user: Optional[UserAccount] = Depends(get_current_user_optional),
     db: AsyncSession = Depends(get_db),
 ):
-    cfg = await get_owner_settings(db)
+    uid = user.id if user else None
+    cfg = await get_owner_settings(db, owner_user_id=uid)
     if not cfg["owner_whatsapp_jid"]:
         raise HTTPException(
             status_code=400,
             detail="Owner WhatsApp JID is not configured. Set it in Settings → Owner WhatsApp Alerts first.",
         )
     summary = await build_daily_summary(
-        db, target_date=date, tz_offset_minutes=tz_offset_minutes, scope=scope
+        db, target_date=date, tz_offset_minutes=tz_offset_minutes, scope=scope, owner_user_id=uid
     )
     delivery = await send_whatsapp_gateway_message(cfg["owner_whatsapp_jid"], summary["eod_digest"])
     return {
@@ -775,15 +983,19 @@ async def send_daily_summary_whatsapp(
 @router.post("/inventory/alerts/send-whatsapp")
 async def send_inventory_alerts_whatsapp(
     lookback_days: int = 7,
+    user: Optional[UserAccount] = Depends(get_current_user_optional),
     db: AsyncSession = Depends(get_db),
 ):
-    cfg = await get_owner_settings(db)
+    uid = user.id if user else None
+    cfg = await get_owner_settings(db, owner_user_id=uid)
     if not cfg["owner_whatsapp_jid"]:
         raise HTTPException(
             status_code=400,
             detail="Owner WhatsApp JID is not configured. Set it in Settings → Owner WhatsApp Alerts first.",
         )
-    alerts = await compute_demand_stock_alerts(db, lookback_days=max(1, min(30, lookback_days)))
+    alerts = await compute_demand_stock_alerts(
+        db, lookback_days=max(1, min(30, lookback_days)), owner_user_id=uid
+    )
     if not alerts:
         text = "Kiro OrderDesk Inventory Check: All SKUs are currently well stocked."
     else:
@@ -851,10 +1063,19 @@ async def export_orders_csv(
     date_from: Optional[str] = None,
     date_to: Optional[str] = None,
     tz_offset_minutes: int = 330,
+    user: Optional[UserAccount] = Depends(get_current_user_optional),
     db: AsyncSession = Depends(get_db),
 ):
-    customers = {c.id: c for c in (await db.execute(select(Customer))).scalars().all()}
-    stmt = select(Order).order_by(Order.created_at.desc())
+    uid = user.id if user else None
+    customers = {
+        c.id: c
+        for c in (await db.execute(select(Customer).where(owner_filter(Customer.owner_user_id, uid)))).scalars().all()
+    }
+    stmt = (
+        select(Order)
+        .where(owner_filter(Order.owner_user_id, uid))
+        .order_by(Order.created_at.desc())
+    )
     if status:
         stmt = stmt.where(Order.status == status)
     orders = (await db.execute(stmt)).scalars().all()
@@ -947,14 +1168,29 @@ async def _build_orders_xlsx_report(
     date_to: Optional[str] = None,
     period: str = "all",
     tz_offset_minutes: int = 330,
+    owner_user_id: Optional[str] = None,
 ) -> tuple[bytes, str, str]:
     period_norm = (period or "all").strip().lower()
     if period_norm not in {"all", "daily", "weekly", "monthly"}:
         raise HTTPException(status_code=400, detail="period must be one of: all, daily, weekly, monthly")
 
-    customers = {c.id: c for c in (await db.execute(select(Customer))).scalars().all()}
-    sku_map = {s.sku_code: s for s in (await db.execute(select(SkuCatalog))).scalars().all()}
-    stmt = select(Order).order_by(Order.created_at.desc())
+    customers = {
+        c.id: c
+        for c in (
+            await db.execute(select(Customer).where(owner_filter(Customer.owner_user_id, owner_user_id)))
+        ).scalars().all()
+    }
+    sku_map = {
+        s.sku_code: s
+        for s in (
+            await db.execute(select(SkuCatalog).where(owner_filter(SkuCatalog.owner_user_id, owner_user_id)))
+        ).scalars().all()
+    }
+    stmt = (
+        select(Order)
+        .where(owner_filter(Order.owner_user_id, owner_user_id))
+        .order_by(Order.created_at.desc())
+    )
     if status:
         stmt = stmt.where(Order.status == status)
     orders = (await db.execute(stmt)).scalars().all()
@@ -1287,6 +1523,7 @@ async def export_orders_xlsx(
     date_to: Optional[str] = None,
     period: str = "all",
     tz_offset_minutes: int = 330,
+    user: Optional[UserAccount] = Depends(get_current_user_optional),
     db: AsyncSession = Depends(get_db),
 ):
     xlsx_bytes, filename, _ = await _build_orders_xlsx_report(
@@ -1296,6 +1533,7 @@ async def export_orders_xlsx(
         date_to=date_to,
         period=period,
         tz_offset_minutes=tz_offset_minutes,
+        owner_user_id=user.id if user else None,
     )
     return Response(
         content=xlsx_bytes,
@@ -1316,9 +1554,11 @@ class SendExcelReportPayload(BaseModel):
 @router.post("/export/orders/send")
 async def send_orders_xlsx_to_owner(
     payload: SendExcelReportPayload,
+    user: Optional[UserAccount] = Depends(get_current_user_optional),
     db: AsyncSession = Depends(get_db),
 ):
-    cfg = await get_owner_settings(db)
+    uid = user.id if user else None
+    cfg = await get_owner_settings(db, owner_user_id=uid)
     target_jid = (payload.owner_jid or cfg.get("owner_whatsapp_jid") or "").strip()
     if not target_jid:
         raise HTTPException(
@@ -1333,6 +1573,7 @@ async def send_orders_xlsx_to_owner(
         date_to=payload.date_to,
         period=payload.period,
         tz_offset_minutes=payload.tz_offset_minutes,
+        owner_user_id=uid,
     )
     delivery = await send_whatsapp_gateway_message(
         target_jid,
@@ -1401,8 +1642,16 @@ async def export_purchase_bills_csv(db: AsyncSession = Depends(get_db)):
 
 
 @router.get("/customers")
-async def get_customers(db: AsyncSession = Depends(get_db)):
-    res = await db.execute(select(Customer).order_by(Customer.name))
+async def get_customers(
+    user: Optional[UserAccount] = Depends(get_current_user_optional),
+    db: AsyncSession = Depends(get_db),
+):
+    uid = user.id if user else None
+    res = await db.execute(
+        select(Customer)
+        .where(owner_filter(Customer.owner_user_id, uid))
+        .order_by(Customer.name)
+    )
     return [
         {
             "id": c.id,
@@ -1523,3 +1772,186 @@ async def clear_wa_auth_session(session_id: str, db: AsyncSession = Depends(get_
     )
     await db.commit()
     return {"cleared": True}
+
+
+# --- Distributor Account Auth & WhatsApp OTP Verification ---
+
+class RegisterPayload(BaseModel):
+    name: str
+    business_name: str
+    phone_number: str
+    password: str
+
+
+class RequestOtpPayload(BaseModel):
+    phone_number: str
+
+
+class VerifyOtpPayload(BaseModel):
+    phone_number: str
+    code: str
+
+
+class LoginPayload(BaseModel):
+    phone_number: str
+    password: str
+
+
+def _serialize_user(u: UserAccount) -> dict[str, Any]:
+    return {
+        "id": u.id,
+        "name": u.name,
+        "business_name": u.business_name,
+        "phone_number": u.phone_number,
+        "phone_jid": u.phone_jid,
+        "is_verified": u.is_verified,
+        "wa_session_id": u.wa_session_id,
+    }
+
+
+@router.post("/auth/register")
+async def register_account(payload: RegisterPayload, db: AsyncSession = Depends(get_db)):
+    if not payload.name.strip() or not payload.business_name.strip():
+        raise HTTPException(status_code=400, detail="Name and business name are required.")
+    if len(payload.password or "") < 4:
+        raise HTTPException(status_code=400, detail="Password must be at least 4 characters.")
+    try:
+        digits, jid = normalize_phone_and_jid(payload.phone_number)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    existing = (
+        await db.execute(select(UserAccount).where(UserAccount.phone_number == digits))
+    ).scalar_one_or_none()
+    if existing and existing.is_verified:
+        raise HTTPException(status_code=400, detail="An account with this WhatsApp number already exists. Please sign in.")
+
+    if existing:
+        existing.name = payload.name.strip()
+        existing.business_name = payload.business_name.strip()
+        existing.password_hash = hash_password(payload.password)
+        user = existing
+    else:
+        uid = gen_id("usr")
+        user = UserAccount(
+            id=uid,
+            name=payload.name.strip(),
+            business_name=payload.business_name.strip(),
+            phone_number=digits,
+            phone_jid=jid,
+            password_hash=hash_password(payload.password),
+            is_verified=False,
+            wa_session_id=f"wa_{uid}",
+        )
+        db.add(user)
+    await db.commit()
+    await db.refresh(user)
+
+    _, delivery = await create_and_send_otp(db, phone_jid=jid, purpose="signup")
+    return {
+        "ok": True,
+        "phone_number": digits,
+        "phone_jid": jid,
+        "otp_sent": bool(delivery.get("sent")),
+        "delivery": delivery,
+    }
+
+
+@router.post("/auth/request-otp")
+async def request_otp(payload: RequestOtpPayload, db: AsyncSession = Depends(get_db)):
+    try:
+        digits, jid = normalize_phone_and_jid(payload.phone_number)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    user = (
+        await db.execute(select(UserAccount).where(UserAccount.phone_number == digits))
+    ).scalar_one_or_none()
+    if not user:
+        raise HTTPException(status_code=404, detail="No account found for this number. Please create an account first.")
+
+    _, delivery = await create_and_send_otp(db, phone_jid=jid, purpose="verify")
+    return {
+        "ok": True,
+        "phone_number": digits,
+        "phone_jid": jid,
+        "otp_sent": bool(delivery.get("sent")),
+        "delivery": delivery,
+    }
+
+
+@router.post("/auth/verify-otp")
+async def verify_otp(payload: VerifyOtpPayload, db: AsyncSession = Depends(get_db)):
+    try:
+        digits, jid = normalize_phone_and_jid(payload.phone_number)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    user = (
+        await db.execute(select(UserAccount).where(UserAccount.phone_number == digits))
+    ).scalar_one_or_none()
+    if not user:
+        raise HTTPException(status_code=404, detail="Account not found.")
+
+    ok = await verify_otp_code(db, phone_jid=jid, code=payload.code)
+    if not ok:
+        raise HTTPException(status_code=400, detail="Invalid or expired OTP code.")
+
+    user.is_verified = True
+    await db.commit()
+    await db.refresh(user)
+
+    # Set default owner alert JID for this user to their verified WhatsApp number
+    await update_owner_settings(
+        db,
+        owner_whatsapp_jid=jid,
+        auto_reply_whatsapp=True,
+        owner_user_id=user.id,
+    )
+
+    token = await create_auth_session(db, user.id)
+    return {"token": token, "user": _serialize_user(user)}
+
+
+@router.post("/auth/login")
+async def login_account(payload: LoginPayload, db: AsyncSession = Depends(get_db)):
+    try:
+        digits, jid = normalize_phone_and_jid(payload.phone_number)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    user = (
+        await db.execute(select(UserAccount).where(UserAccount.phone_number == digits))
+    ).scalar_one_or_none()
+    if not user or not verify_password(payload.password, user.password_hash):
+        raise HTTPException(status_code=401, detail="Invalid WhatsApp number or password.")
+
+    if not user.is_verified:
+        _, delivery = await create_and_send_otp(db, phone_jid=jid, purpose="verify")
+        return {
+            "requires_otp": True,
+            "phone_number": digits,
+            "phone_jid": jid,
+            "otp_sent": bool(delivery.get("sent")),
+            "delivery": delivery,
+        }
+
+    token = await create_auth_session(db, user.id)
+    return {"requires_otp": False, "token": token, "user": _serialize_user(user)}
+
+
+@router.get("/auth/me")
+async def get_auth_me(user: Optional[UserAccount] = Depends(get_current_user_optional)):
+    if user is None:
+        return {"authenticated": False, "mode": "guest", "user": None}
+    return {"authenticated": True, "mode": "user", "user": _serialize_user(user)}
+
+
+@router.post("/auth/logout")
+async def logout_account(
+    user: Optional[UserAccount] = Depends(get_current_user_optional),
+    db: AsyncSession = Depends(get_db),
+):
+    if user is not None:
+        await db.execute(delete(AuthSession).where(AuthSession.user_id == user.id))
+        await db.commit()
+    return {"logged_out": True}

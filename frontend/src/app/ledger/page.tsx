@@ -10,6 +10,7 @@ import {
   IndianRupee,
   Check,
   Pencil,
+  Plus,
   Receipt,
   Search,
   Send,
@@ -25,7 +26,9 @@ import {
   analyzePurchaseBill,
   CatalogItem,
   confirmPurchaseBill,
+  createCatalogItem,
   CustomerLedger,
+  deleteCatalogItem,
   deleteDraftPurchaseBill,
   DemandStockAlert,
   fetchCatalog,
@@ -34,10 +37,12 @@ import {
   fetchInventoryAlerts,
   fetchPurchaseBills,
   getPurchaseBillsCsvUrl,
+  getStoredUser,
   HealthStatus,
   PurchaseBill,
   PurchaseBillItem,
   recordCustomerPayment,
+  seedStarterCatalog,
   sendInventoryAlertsWhatsApp,
   updateCatalogSellPrice,
 } from "@/lib/api";
@@ -81,6 +86,95 @@ export default function LedgerPage() {
   const [editSellPrice, setEditSellPrice] = useState("");
   const [savingSkuPrice, setSavingSkuPrice] = useState(false);
   const [catalogBanner, setCatalogBanner] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+
+  // Add Product / Starter Catalog state
+  const [showAddProduct, setShowAddProduct] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [newCategory, setNewCategory] = useState("General");
+  const [newPackSize, setNewPackSize] = useState("1 pack");
+  const [newUnit, setNewUnit] = useState("pack");
+  const [newSellPrice, setNewSellPrice] = useState("");
+  const [newCostPrice, setNewCostPrice] = useState("");
+  const [newStockQty, setNewStockQty] = useState("50");
+  const [newAliases, setNewAliases] = useState("");
+  const [addingProduct, setAddingProduct] = useState(false);
+  const [seedingStarter, setSeedingStarter] = useState(false);
+  const isLoggedInUser = typeof window !== "undefined" && Boolean(getStoredUser());
+
+  const handleAddProduct = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const sellP = Number(newSellPrice);
+    if (!newName.trim() || !Number.isFinite(sellP) || sellP <= 0) {
+      setCatalogBanner({ type: "err", text: "Enter a product name and sell price > 0." });
+      return;
+    }
+    setAddingProduct(true);
+    setCatalogBanner(null);
+    try {
+      const created = await createCatalogItem({
+        name: newName.trim(),
+        category: newCategory.trim() || "General",
+        pack_size: newPackSize.trim() || "1 unit",
+        unit: newUnit.trim() || "unit",
+        unit_price: sellP,
+        cost_price: newCostPrice.trim() ? Number(newCostPrice) : undefined,
+        stock_qty: Math.max(0, Number(newStockQty) || 0),
+        aliases: newAliases
+          .split(",")
+          .map((a) => a.trim())
+          .filter(Boolean),
+      });
+      setCatalog((prev) => [created, ...prev]);
+      setNewName("");
+      setNewSellPrice("");
+      setNewCostPrice("");
+      setNewAliases("");
+      setShowAddProduct(false);
+      setCatalogBanner({ type: "ok", text: `Added ${created.name} (${created.sku_code}) to your catalog.` });
+    } catch (err) {
+      setCatalogBanner({
+        type: "err",
+        text: err instanceof Error ? err.message : "Failed to add product",
+      });
+    } finally {
+      setAddingProduct(false);
+    }
+  };
+
+  const handleLoadStarterCatalog = async () => {
+    setSeedingStarter(true);
+    setCatalogBanner(null);
+    try {
+      const res = await seedStarterCatalog();
+      const refreshed = await fetchCatalog();
+      setCatalog(refreshed);
+      setCatalogBanner({
+        type: "ok",
+        text: `Loaded ${res.added} starter products into your catalog!`,
+      });
+    } catch (err) {
+      setCatalogBanner({
+        type: "err",
+        text: err instanceof Error ? err.message : "Failed to load starter catalog",
+      });
+    } finally {
+      setSeedingStarter(false);
+    }
+  };
+
+  const handleDeleteSku = async (skuCode: string) => {
+    setCatalogBanner(null);
+    try {
+      await deleteCatalogItem(skuCode);
+      setCatalog((prev) => prev.filter((c) => c.sku_code !== skuCode));
+      setCatalogBanner({ type: "ok", text: `Removed ${skuCode} from catalog.` });
+    } catch (err) {
+      setCatalogBanner({
+        type: "err",
+        text: err instanceof Error ? err.message : "Failed to delete product",
+      });
+    }
+  };
 
   const handleStartEditPrice = (sku: CatalogItem) => {
     setEditingSkuCode(sku.sku_code);
@@ -699,17 +793,115 @@ export default function LedgerPage() {
                   </h2>
                 </div>
 
-                <div className="relative w-full sm:w-64">
-                  <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-[#525651]" />
-                  <input
-                    type="text"
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                    placeholder="Search SKU, product, or alias..."
-                    className="touch-target w-full rounded-md border border-[#D4CFC4] bg-[#F7F6F2] py-2 pl-8 pr-3 text-xs text-[#161816] placeholder-[#8E928E] focus:border-[#005588] focus:bg-white focus:outline-none"
-                  />
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowAddProduct((v) => !v)}
+                    className="tap-target inline-flex items-center gap-1 rounded-md bg-[#1B4D3E] px-2.5 py-1.5 text-xs font-semibold text-white transition hover:bg-[#153E32]"
+                  >
+                    <Plus className="h-3.5 w-3.5" /> Add Product
+                  </button>
+                  {isLoggedInUser && catalog.length === 0 && (
+                    <button
+                      type="button"
+                      disabled={seedingStarter}
+                      onClick={() => void handleLoadStarterCatalog()}
+                      className="tap-target inline-flex items-center gap-1 rounded-md border border-[#005588]/30 bg-[#EDF4F8] px-2.5 py-1.5 text-xs font-semibold text-[#005588] transition hover:bg-[#005588] hover:text-white disabled:opacity-50"
+                    >
+                      <Sparkles className="h-3.5 w-3.5" />
+                      {seedingStarter ? "Loading..." : "Load Starter Catalog"}
+                    </button>
+                  )}
+                  <div className="relative w-full sm:w-56">
+                    <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-[#525651]" />
+                    <input
+                      type="text"
+                      value={query}
+                      onChange={(e) => setQuery(e.target.value)}
+                      placeholder="Search SKU, product, or alias..."
+                      className="touch-target w-full rounded-md border border-[#D4CFC4] bg-[#F7F6F2] py-2 pl-8 pr-3 text-xs text-[#161816] placeholder-[#8E928E] focus:border-[#005588] focus:bg-white focus:outline-none"
+                    />
+                  </div>
                 </div>
               </div>
+
+              {showAddProduct && (
+                <form
+                  onSubmit={handleAddProduct}
+                  className="grid grid-cols-1 gap-2.5 border-b border-[#E2DFD7] bg-[#F7F6F2] p-4 text-xs sm:grid-cols-4"
+                >
+                  <input
+                    type="text"
+                    required
+                    value={newName}
+                    onChange={(e) => setNewName(e.target.value)}
+                    placeholder="Product Name (e.g. Parle-G 800g)"
+                    className="rounded border border-[#D4CFC4] bg-white px-2.5 py-1.5 sm:col-span-2"
+                  />
+                  <input
+                    type="text"
+                    value={newCategory}
+                    onChange={(e) => setNewCategory(e.target.value)}
+                    placeholder="Category (e.g. Biscuits)"
+                    className="rounded border border-[#D4CFC4] bg-white px-2.5 py-1.5"
+                  />
+                  <input
+                    type="text"
+                    value={newPackSize}
+                    onChange={(e) => setNewPackSize(e.target.value)}
+                    placeholder="Pack Size (e.g. 800g)"
+                    className="rounded border border-[#D4CFC4] bg-white px-2.5 py-1.5"
+                  />
+                  <input
+                    type="text"
+                    value={newUnit}
+                    onChange={(e) => setNewUnit(e.target.value)}
+                    placeholder="Unit (pack / box / bag)"
+                    className="rounded border border-[#D4CFC4] bg-white px-2.5 py-1.5"
+                  />
+                  <input
+                    type="number"
+                    required
+                    min="1"
+                    step="0.01"
+                    value={newSellPrice}
+                    onChange={(e) => setNewSellPrice(e.target.value)}
+                    placeholder="Sell Price (₹)"
+                    className="rounded border border-[#D4CFC4] bg-white px-2.5 py-1.5"
+                  />
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={newCostPrice}
+                    onChange={(e) => setNewCostPrice(e.target.value)}
+                    placeholder="Cost Price (₹, optional)"
+                    className="rounded border border-[#D4CFC4] bg-white px-2.5 py-1.5"
+                  />
+                  <input
+                    type="number"
+                    min="0"
+                    value={newStockQty}
+                    onChange={(e) => setNewStockQty(e.target.value)}
+                    placeholder="Stock Qty"
+                    className="rounded border border-[#D4CFC4] bg-white px-2.5 py-1.5"
+                  />
+                  <input
+                    type="text"
+                    value={newAliases}
+                    onChange={(e) => setNewAliases(e.target.value)}
+                    placeholder="Aliases / Hindi names (comma-separated)"
+                    className="rounded border border-[#D4CFC4] bg-white px-2.5 py-1.5 sm:col-span-3"
+                  />
+                  <button
+                    type="submit"
+                    disabled={addingProduct}
+                    className="rounded bg-[#1B4D3E] px-3 py-1.5 font-semibold text-white hover:bg-[#153E32] disabled:opacity-50"
+                  >
+                    {addingProduct ? "Saving..." : "Save Product"}
+                  </button>
+                </form>
+              )}
 
               {/* Mobile Card List (< sm) */}
               {catalogBanner && (
@@ -900,6 +1092,14 @@ export default function LedgerPage() {
                                   className="inline-flex items-center gap-0.5 rounded border border-[#E2DFD7] bg-[#F7F6F2] px-1.5 py-0.5 font-sans text-[10px] font-medium text-[#005588] hover:border-[#005588]"
                                 >
                                   <Pencil className="h-2.5 w-2.5" /> Edit
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleDeleteSku(sku.sku_code)}
+                                  title="Delete product"
+                                  className="inline-flex items-center rounded border border-[#E2DFD7] bg-[#F7F6F2] p-1 text-[#9A5B13] hover:border-[#9A5B13]"
+                                >
+                                  <Trash2 className="h-2.5 w-2.5" />
                                 </button>
                               </div>
                             )}

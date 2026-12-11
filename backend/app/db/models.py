@@ -3,6 +3,7 @@ from typing import Any, Optional
 import uuid
 
 from sqlalchemy import (
+    Boolean,
     DateTime,
     Float,
     ForeignKey,
@@ -35,6 +36,7 @@ class Customer(Base):
     __tablename__ = "customers"
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: gen_id("cust"))
+    owner_user_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True, default=None)
     phone_jid: Mapped[str] = mapped_column(String(128), unique=True, index=True)
     name: Mapped[str] = mapped_column(String(200))
     business_name: Mapped[str] = mapped_column(String(255))
@@ -53,6 +55,7 @@ class SkuCatalog(Base):
     __tablename__ = "sku_catalog"
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: gen_id("sku"))
+    owner_user_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True, default=None)
     sku_code: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     name: Mapped[str] = mapped_column(String(255))
     category: Mapped[str] = mapped_column(String(100))
@@ -69,6 +72,7 @@ class ConversationThread(Base):
     __tablename__ = "conversation_threads"
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: gen_id("thr"))
+    owner_user_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True, default=None)
     customer_id: Mapped[str] = mapped_column(ForeignKey("customers.id"), index=True)
     title: Mapped[str] = mapped_column(String(255), default="Order Inquiry")
     status: Mapped[str] = mapped_column(String(48), default="open")
@@ -110,6 +114,7 @@ class Order(Base):
     __tablename__ = "orders"
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: gen_id("ord"))
+    owner_user_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True, default=None)
     thread_id: Mapped[str] = mapped_column(ForeignKey("conversation_threads.id"), index=True)
     customer_id: Mapped[str] = mapped_column(ForeignKey("customers.id"), index=True)
     status: Mapped[str] = mapped_column(String(48), default="pending_approval")
@@ -159,6 +164,7 @@ class PurchaseBill(Base):
     __tablename__ = "purchase_bills"
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: gen_id("bill"))
+    owner_user_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True, default=None)
     supplier_name: Mapped[str] = mapped_column(String(255), default="Wholesale Supplier")
     bill_number: Mapped[str] = mapped_column(String(120), default="")
     bill_date: Mapped[str] = mapped_column(String(32), default="")
@@ -196,3 +202,41 @@ class AppSetting(Base):
     key: Mapped[str] = mapped_column(String(120), primary_key=True)
     value: Mapped[str] = mapped_column(Text, default="")
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class UserAccount(Base):
+    """Registered distributor account verified via WhatsApp OTP."""
+    __tablename__ = "user_accounts"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: gen_id("usr"))
+    name: Mapped[str] = mapped_column(String(200))
+    business_name: Mapped[str] = mapped_column(String(255))
+    phone_number: Mapped[str] = mapped_column(String(32), unique=True, index=True)
+    phone_jid: Mapped[str] = mapped_column(String(128), unique=True, index=True)
+    password_hash: Mapped[str] = mapped_column(String(255))
+    is_verified: Mapped[bool] = mapped_column(Boolean, default=False)
+    wa_session_id: Mapped[str] = mapped_column(String(128), unique=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class OtpCode(Base):
+    """One-time verification codes sent over the connected WhatsApp number."""
+    __tablename__ = "otp_codes"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: gen_id("otp"))
+    phone_jid: Mapped[str] = mapped_column(String(128), index=True)
+    code: Mapped[str] = mapped_column(String(12))
+    purpose: Mapped[str] = mapped_column(String(32), default="signup")
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class AuthSession(Base):
+    """Bearer token session for authenticated distributor accounts."""
+    __tablename__ = "auth_sessions"
+
+    token: Mapped[str] = mapped_column(String(128), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("user_accounts.id"), index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

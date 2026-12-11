@@ -35,6 +35,7 @@ async def compute_demand_stock_alerts(
     db: AsyncSession,
     *,
     lookback_days: int = 7,
+    owner_user_id: Optional[str] = None,
 ) -> list[dict[str, Any]]:
     """
     Combines recent buyer demand velocity (e.g. '3 buyers took this in the last few days')
@@ -42,8 +43,10 @@ async def compute_demand_stock_alerts(
     without ever telling buyers that an item is out of stock.
     """
     cutoff = datetime.now(timezone.utc) - timedelta(days=lookback_days)
-    all_skus = (await db.execute(select(SkuCatalog).order_by(SkuCatalog.stock_qty.asc()))).scalars().all()
-    all_orders = (await db.execute(select(Order))).scalars().all()
+    sku_cond = SkuCatalog.owner_user_id.is_(None) if owner_user_id is None else (SkuCatalog.owner_user_id == owner_user_id)
+    ord_cond = Order.owner_user_id.is_(None) if owner_user_id is None else (Order.owner_user_id == owner_user_id)
+    all_skus = (await db.execute(select(SkuCatalog).where(sku_cond).order_by(SkuCatalog.stock_qty.asc()))).scalars().all()
+    all_orders = (await db.execute(select(Order).where(ord_cond))).scalars().all()
 
     sku_buyers: dict[str, set[str]] = defaultdict(set)
     sku_orders: Counter[str] = Counter()
@@ -146,6 +149,7 @@ async def build_daily_summary(
     target_date: Optional[str] = None,
     tz_offset_minutes: int = 330,
     scope: str = "day",
+    owner_user_id: Optional[str] = None,
 ) -> dict[str, Any]:
     """
     Aggregates everything that arrived on the OrderDesk (messages, formats, languages,
@@ -154,20 +158,30 @@ async def build_daily_summary(
     day_date, start_utc, end_utc = _resolve_date_window(target_date, tz_offset_minutes)
     use_day_filter = scope != "all"
 
-    customers = (await db.execute(select(Customer))).scalars().all()
+    cust_cond = Customer.owner_user_id.is_(None) if owner_user_id is None else (Customer.owner_user_id == owner_user_id)
+    thr_cond = ConversationThread.owner_user_id.is_(None) if owner_user_id is None else (ConversationThread.owner_user_id == owner_user_id)
+    ord_cond = Order.owner_user_id.is_(None) if owner_user_id is None else (Order.owner_user_id == owner_user_id)
+    sku_cond = SkuCatalog.owner_user_id.is_(None) if owner_user_id is None else (SkuCatalog.owner_user_id == owner_user_id)
+
+    customers = (await db.execute(select(Customer).where(cust_cond))).scalars().all()
     customer_map = {c.id: c for c in customers}
 
-    threads = (await db.execute(select(ConversationThread))).scalars().all()
+    threads = (await db.execute(select(ConversationThread).where(thr_cond))).scalars().all()
     thread_map = {t.id: t for t in threads}
+    allowed_thread_ids = set(thread_map.keys())
 
-    all_messages = (
-        await db.execute(select(Message).order_by(Message.created_at.desc()))
-    ).scalars().all()
+    all_messages = [
+        m for m in (await db.execute(select(Message).order_by(Message.created_at.desc()))).scalars().all()
+        if m.thread_id in allowed_thread_ids
+    ]
     all_orders = (
-        await db.execute(select(Order).order_by(Order.created_at.desc()))
+        await db.execute(select(Order).where(ord_cond).order_by(Order.created_at.desc()))
     ).scalars().all()
-    all_traces = (await db.execute(select(AgentTrace))).scalars().all()
-    all_skus = (await db.execute(select(SkuCatalog).order_by(SkuCatalog.stock_qty.asc()))).scalars().all()
+    all_traces = [
+        tr for tr in (await db.execute(select(AgentTrace))).scalars().all()
+        if tr.thread_id in allowed_thread_ids
+    ]
+    all_skus = (await db.execute(select(SkuCatalog).where(sku_cond).order_by(SkuCatalog.stock_qty.asc()))).scalars().all()
 
     def in_window(dt: Optional[datetime]) -> bool:
         if not use_day_filter:
@@ -313,7 +327,7 @@ async def build_daily_summary(
         )
 
     # Operational alerts ("other things"): demand-driven owner alerts + purchase bills
-    demand_stock_alerts = await compute_demand_stock_alerts(db, lookback_days=7)
+    demand_stock_alerts = await compute_demand_stock_alerts(db, lookback_days=7, owner_user_id=owner_user_id)
     low_stock_skus = [
         {
             "sku_code": s.sku_code,
@@ -326,8 +340,9 @@ async def build_daily_summary(
         if s.stock_qty <= 15
     ]
 
+    bill_cond = PurchaseBill.owner_user_id.is_(None) if owner_user_id is None else (PurchaseBill.owner_user_id == owner_user_id)
     all_bills = (
-        await db.execute(select(PurchaseBill).order_by(PurchaseBill.created_at.desc()))
+        await db.execute(select(PurchaseBill).where(bill_cond).order_by(PurchaseBill.created_at.desc()))
     ).scalars().all()
     window_bills = [serialize_purchase_bill(bill) for bill in all_bills if in_window(bill.created_at)]
 

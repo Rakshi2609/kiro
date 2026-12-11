@@ -11,15 +11,16 @@ export class WhatsAppController {
   }
 
   @Post('connect')
-  connectQr() {
-    return this.waService.connect({ usePairingCode: false });
+  connectQr(@Body() body?: { sessionId?: string }) {
+    return this.waService.connect({ usePairingCode: false, sessionId: body?.sessionId });
   }
 
   @Post('pairing-code')
-  requestPairingCode(@Body() body: { phoneNumber: string }) {
+  requestPairingCode(@Body() body: { phoneNumber: string; sessionId?: string }) {
     return this.waService.connect({
       usePairingCode: true,
       phoneNumber: body.phoneNumber,
+      sessionId: body.sessionId,
     });
   }
 

@@ -17,6 +17,7 @@ import {
   BACKEND_URL,
   fetchHealth,
   fetchOwnerSettings,
+  getStoredUser,
   HealthStatus,
   updateOwnerSettings,
   WA_GATEWAY_URL,
@@ -104,7 +105,12 @@ export default function SettingsPage() {
     setBusy(true);
     setMessage(null);
     try {
-      const r = await fetch(`${WA_GATEWAY_URL}/wa/connect`, { method: "POST" });
+      const userSessionId = getStoredUser()?.wa_session_id;
+      const r = await fetch(`${WA_GATEWAY_URL}/wa/connect`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(userSessionId ? { sessionId: userSessionId } : {}),
+      });
       if (!r.ok) {
         const err = await r.json().catch(() => ({ message: "Failed to start QR connection" }));
         setMessage(err.message || "Failed to start QR connection.");
@@ -123,10 +129,14 @@ export default function SettingsPage() {
     setBusy(true);
     setMessage(null);
     try {
+      const userSessionId = getStoredUser()?.wa_session_id;
       const r = await fetch(`${WA_GATEWAY_URL}/wa/pairing-code`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phoneNumber: phoneInput.trim() }),
+        body: JSON.stringify({
+          phoneNumber: phoneInput.trim(),
+          ...(userSessionId ? { sessionId: userSessionId } : {}),
+        }),
       });
       const data = await r.json().catch(() => ({}));
       if (!r.ok) {

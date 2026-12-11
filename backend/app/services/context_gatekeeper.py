@@ -35,16 +35,23 @@ async def evaluate_context_gate(
     db: AsyncSession,
     customer_id: str,
     incoming_text: str,
+    owner_user_id: Optional[str] = None,
 ) -> ContextGatekeeperResult:
     """
     Context Gatekeeper Agent:
     Checks whether an incoming WhatsApp message continues an existing open thread
     or starts a completely new conversation, preventing stale context leakage.
     """
+    owner_cond = (
+        ConversationThread.owner_user_id.is_(None)
+        if owner_user_id is None
+        else (ConversationThread.owner_user_id == owner_user_id)
+    )
     stmt = (
         select(ConversationThread)
         .where(
             ConversationThread.customer_id == customer_id,
+            owner_cond,
             ConversationThread.status.in_(["open", "awaiting_clarification", "awaiting_approval", "held_credit"]),
         )
         .order_by(ConversationThread.last_activity_at.desc())
