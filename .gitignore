@@ -24,3 +24,7 @@ backend/uploads/
 *.log
 *.tsbuildinfo
 .DS_Store
+
+# Tamil Grocery KG large outputs
+tamil_grocery_kg/kaggle_output*/
+tamil_grocery_kg/outputs/

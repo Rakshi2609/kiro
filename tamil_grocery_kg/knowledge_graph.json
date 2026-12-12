@@ -1,0 +1,450 @@
+{
+  "metadata": {
+    "name": "Tamil Nadu Local Grocery Knowledge Graph",
+    "version": "1.0",
+    "description": "Maps local Tamil Nadu spoken names, Tanglish spellings, regional variants, units, categories, substitutes, and culinary pairings for everyday groceries."
+  },
+  "units": [
+    {
+      "id": "unit_kg",
+      "canonical": "kg",
+      "tamil": "கிலோ",
+      "aliases": ["kilo", "kg", "kgs", "கிலோ"],
+      "multiplier_grams": 1000
+    },
+    {
+      "id": "unit_half_kg",
+      "canonical": "500g",
+      "tamil": "அரை கிலோ",
+      "aliases": ["arai kilo", "ara kilo", "half kg", "500g", "500 gm", "அரை கிலோ", "அர கிலோ"],
+      "multiplier_grams": 500
+    },
+    {
+      "id": "unit_quarter_kg",
+      "canonical": "250g",
+      "tamil": "கால் கிலோ",
+      "aliases": ["kaal kilo", "kal kilo", "quarter kg", "250g", "250 gm", "கால் கிலோ"],
+      "multiplier_grams": 250
+    },
+    {
+      "id": "unit_three_quarter_kg",
+      "canonical": "750g",
+      "tamil": "முக்கால் கிலோ",
+      "aliases": ["mukkaal kilo", "mukkal kilo", "750g", "முக்கால் கிலோ"],
+      "multiplier_grams": 750
+    },
+    {
+      "id": "unit_100g",
+      "canonical": "100g",
+      "tamil": "நூறு கிராம்",
+      "aliases": ["100g", "100 gm", "nooru gram", "நூறு கிராம்", "100 கிராம்"],
+      "multiplier_grams": 100
+    },
+    {
+      "id": "unit_50g",
+      "canonical": "50g",
+      "tamil": "அம்பது கிராம்",
+      "aliases": ["50g", "50 gm", "ambathu gram", "அம்பது கிராம்", "50 கிராம்"],
+      "multiplier_grams": 50
+    },
+    {
+      "id": "unit_litre",
+      "canonical": "litre",
+      "tamil": "லிட்டர்",
+      "aliases": ["litre", "liter", "ltr", "l", "லிட்டர்"],
+      "multiplier_ml": 1000
+    },
+    {
+      "id": "unit_half_litre",
+      "canonical": "500ml",
+      "tamil": "அரை லிட்டர்",
+      "aliases": ["arai litre", "ara liter", "500ml", "half litre", "அரை லிட்டர்"],
+      "multiplier_ml": 500
+    },
+    {
+      "id": "unit_packet",
+      "canonical": "packet",
+      "tamil": "பாக்கெட்",
+      "aliases": ["packet", "pkt", "pack", "பாக்கெட்", "பாக்கெட்டு"],
+      "multiplier_count": 1
+    },
+    {
+      "id": "unit_kattu",
+      "canonical": "bunch",
+      "tamil": "கட்டு",
+      "aliases": ["kattu", "bunch", "கட்டு"],
+      "multiplier_count": 1
+    },
+    {
+      "id": "unit_padi",
+      "canonical": "padi",
+      "tamil": "படி",
+      "aliases": ["padi", "படி"],
+      "note": "Traditional Tamil Nadu volume measure (~1.3-1.5 kg for rice/grains)"
+    }
+  ],
+  "items": [
+    {
+      "id": "item_peanut",
+      "canonical_en": "Peanut / Groundnut",
+      "canonical_ta": "வேர்க்கடலை",
+      "category": "Nuts & Pulses",
+      "aliases_ta": ["வேர்க்கடலை", "நிலக்கடலை", "மல்லாட்டை", "கடலை"],
+      "aliases_tanglish": ["verkadalai", "nilakadalai", "mallattai", "kadalai", "peanut", "groundnut"],
+      "regional_notes": "Called 'Mallattai' (மல்லாட்டை) in northern TN/Vellore, 'Nilakadalai' in southern TN, 'Verkadalai' across Chennai/Madurai/Coimbatore.",
+      "default_unit": "kg",
+      "typical_price_inr": 140,
+      "dishes": ["peanut_chutney", "sundal", "chikki"],
+      "substitutes": ["item_roasted_gram"]
+    },
+    {
+      "id": "item_sugar",
+      "canonical_en": "White Sugar",
+      "canonical_ta": "சர்க்கரை",
+      "category": "Sweeteners",
+      "aliases_ta": ["சர்க்கரை", "ஜீனி", "சீனி", "வெள்ளை சர்க்கரை"],
+      "aliases_tanglish": ["sarkarai", "sakkara", "jeeni", "cheeni", "seeni", "sugar"],
+      "regional_notes": "In Madurai/Tirunelveli/Coimbatore, 'Cheeni' (சீனி/ஜீனி) is standard for white sugar while 'Sakkara' can refer to jaggery/country sugar.",
+      "default_unit": "kg",
+      "typical_price_inr": 44,
+      "dishes": ["tea", "coffee", "payasam", "kesari"],
+      "substitutes": ["item_jaggery", "item_country_sugar"]
+    },
+    {
+      "id": "item_country_sugar",
+      "canonical_en": "Country Sugar (Brown)",
+      "canonical_ta": "நாட்டு சர்க்கரை",
+      "category": "Sweeteners",
+      "aliases_ta": ["நாட்டு சர்க்கரை", "நாட்டுச்சக்கரை", "கரும்பு சர்க்கரை"],
+      "aliases_tanglish": ["nattu sakkara", "nattu sarkarai", "naatu sakkara", "country sugar", "brown sugar"],
+      "regional_notes": "Widely preferred in TN households for filter coffee, tea, and kids' milk.",
+      "default_unit": "kg",
+      "typical_price_inr": 65,
+      "dishes": ["coffee", "payasam", "milk"],
+      "substitutes": ["item_jaggery", "item_sugar"]
+    },
+    {
+      "id": "item_jaggery",
+      "canonical_en": "Jaggery",
+      "canonical_ta": "வெல்லம்",
+      "category": "Sweeteners",
+      "aliases_ta": ["வெல்லம்", "மண்டை வெல்லம்", "பாகு வெல்லம்", "அச்சு வெல்லம்"],
+      "aliases_tanglish": ["vellam", "mandai vellam", "mandu vellam", "paagu vellam", "achu vellam", "jaggery"],
+      "regional_notes": "Mandai vellam (round blocks) and Achu vellam (molded cubes) are common in TN.",
+      "default_unit": "kg",
+      "typical_price_inr": 60,
+      "dishes": ["pongal", "payasam", "panakam"],
+      "substitutes": ["item_country_sugar", "item_sugar"]
+    },
+    {
+      "id": "item_toor_dal",
+      "canonical_en": "Toor Dal (Pigeon Pea)",
+      "canonical_ta": "துவரம் பருப்பு",
+      "category": "Dals & Lentils",
+      "aliases_ta": ["துவரம் பருப்பு", "துவரம்பருப்பு", "சாம்பார் பருப்பு"],
+      "aliases_tanglish": ["thuvaram paruppu", "toor dal", "tuvaram parupu", "sambar paruppu", "thuvara paruppu"],
+      "regional_notes": "Staple for Tamil Nadu Sambar and Rasam.",
+      "default_unit": "kg",
+      "typical_price_inr": 160,
+      "dishes": ["sambar", "rasam", "paruppu_saadam"],
+      "substitutes": ["item_moong_dal"]
+    },
+    {
+      "id": "item_urad_dal",
+      "canonical_en": "Urad Dal (Black Gram)",
+      "canonical_ta": "உளுத்தம் பருப்பு",
+      "category": "Dals & Lentils",
+      "aliases_ta": ["உளுத்தம் பருப்பு", "உளுந்து", "வெள்ளை உளுந்து", "கருப்பு உளுந்து"],
+      "aliases_tanglish": ["ulutham paruppu", "ulundhu", "ulundu", "urad dal", "vellai ulundhu", "karuppu ulundhu"],
+      "regional_notes": "Essential for Idli/Dosa batter, Medu Vada, and Thalippu (tempering).",
+      "default_unit": "kg",
+      "typical_price_inr": 145,
+      "dishes": ["idli_dosa", "vada", "thalippu"],
+      "substitutes": []
+    },
+    {
+      "id": "item_moong_dal",
+      "canonical_en": "Moong Dal (Green Gram Split)",
+      "canonical_ta": "பாசிப் பருப்பு",
+      "category": "Dals & Lentils",
+      "aliases_ta": ["பாசிப் பருப்பு", "பாசிப்பருப்பு", "பயத்தம் பருப்பு", "சிறுபருப்பு"],
+      "aliases_tanglish": ["pasi paruppu", "paasi paruppu", "payatham paruppu", "siru paruppu", "moong dal"],
+      "regional_notes": "Called 'Siru paruppu' in Kongu/Coimbatore and 'Payatham paruppu' in southern TN.",
+      "default_unit": "kg",
+      "typical_price_inr": 135,
+      "dishes": ["pongal", "kootu", "payasam"],
+      "substitutes": ["item_toor_dal"]
+    },
+    {
+      "id": "item_chana_dal",
+      "canonical_en": "Chana Dal (Bengal Gram)",
+      "canonical_ta": "கடலைப் பருப்பு",
+      "category": "Dals & Lentils",
+      "aliases_ta": ["கடலைப் பருப்பு", "கடலைப்பருப்பு"],
+      "aliases_tanglish": ["kadalai paruppu", "kadala paruppu", "chana dal", "bengal gram"],
+      "regional_notes": "Used for chutney, sundal, vada, and tempering.",
+      "default_unit": "kg",
+      "typical_price_inr": 95,
+      "dishes": ["vada", "sambar", "thalippu"],
+      "substitutes": ["item_roasted_gram"]
+    },
+    {
+      "id": "item_roasted_gram",
+      "canonical_en": "Roasted Gram (Pottukadalai)",
+      "canonical_ta": "பொட்டுக்கடலை",
+      "category": "Dals & Lentils",
+      "aliases_ta": ["பொட்டுக்கடலை", "உடைத்த கடலை", "பொரிகடலை"],
+      "aliases_tanglish": ["pottukadalai", "pottu kadalai", "porikadalai", "odaicha kadalai", "roasted gram"],
+      "regional_notes": "Called 'Porikadalai' in Madurai/South TN and 'Pottukadalai' in Chennai/North TN.",
+      "default_unit": "500g",
+      "typical_price_inr": 110,
+      "dishes": ["coconut_chutney", "murukku"],
+      "substitutes": ["item_peanut"]
+    },
+    {
+      "id": "item_ponni_rice",
+      "canonical_en": "Ponni Boiled Rice",
+      "canonical_ta": "பொன்னி அரிசி",
+      "category": "Rice & Grains",
+      "aliases_ta": ["பொன்னி அரிசி", "புழுங்கல் அரிசி", "சாப்பாட்டு அரிசி", "அரிசி"],
+      "aliases_tanglish": ["ponni arisi", "puzhungal arisi", "saapattu arisi", "arisi", "ponni rice", "rice"],
+      "regional_notes": "Primary daily meal rice across Tamil Nadu.",
+      "default_unit": "kg",
+      "typical_price_inr": 62,
+      "dishes": ["sambar", "rasam", "paruppu_saadam"],
+      "substitutes": ["item_raw_rice"]
+    },
+    {
+      "id": "item_idli_rice",
+      "canonical_en": "Idli Rice",
+      "canonical_ta": "இட்லி அரிசி",
+      "category": "Rice & Grains",
+      "aliases_ta": ["இட்லி அரிசி", "குண்டு அரிசி"],
+      "aliases_tanglish": ["idli arisi", "kundu arisi", "idli rice"],
+      "regional_notes": "Short-grain parboiled rice used for grinding Idli/Dosa batter.",
+      "default_unit": "kg",
+      "typical_price_inr": 52,
+      "dishes": ["idli_dosa"],
+      "substitutes": ["item_ponni_rice"]
+    },
+    {
+      "id": "item_raw_rice",
+      "canonical_en": "Raw Rice (Pacharisi)",
+      "canonical_ta": "பச்சரிசி",
+      "category": "Rice & Grains",
+      "aliases_ta": ["பச்சரிசி", "பச்சை அரிசி"],
+      "aliases_tanglish": ["pacharisi", "pachai arisi", "raw rice"],
+      "regional_notes": "Used for Ven Pongal, Sakkarai Pongal, and kolam/murukku flour.",
+      "default_unit": "kg",
+      "typical_price_inr": 58,
+      "dishes": ["pongal", "murukku"],
+      "substitutes": ["item_ponni_rice"]
+    },
+    {
+      "id": "item_gingelly_oil",
+      "canonical_en": "Gingelly / Sesame Oil",
+      "canonical_ta": "நல்லெண்ணெய்",
+      "category": "Oils",
+      "aliases_ta": ["நல்லெண்ணெய்", "எள் எண்ணெய்"],
+      "aliases_tanglish": ["nalla ennai", "nalennai", "nallenai", "gingelly oil", "sesame oil"],
+      "regional_notes": "Literally 'Good Oil' in Tamil; staple for Idli milagai podi, kulambu, and oil baths.",
+      "default_unit": "litre",
+      "typical_price_inr": 320,
+      "dishes": ["idli_dosa", "sambar", "kulambu"],
+      "substitutes": ["item_groundnut_oil"]
+    },
+    {
+      "id": "item_groundnut_oil",
+      "canonical_en": "Groundnut Oil",
+      "canonical_ta": "கடலை எண்ணெய்",
+      "category": "Oils",
+      "aliases_ta": ["கடலை எண்ணெய்", "வேர்க்கடலை எண்ணெய்"],
+      "aliases_tanglish": ["kadalai ennai", "kadala ennai", "groundnut oil", "peanut oil"],
+      "regional_notes": "Preferred traditional cooking oil across Kongu & Madurai regions.",
+      "default_unit": "litre",
+      "typical_price_inr": 210,
+      "dishes": ["vada", "poriyal", "sambar"],
+      "substitutes": ["item_gingelly_oil"]
+    },
+    {
+      "id": "item_tamarind",
+      "canonical_en": "Tamarind",
+      "canonical_ta": "புளி",
+      "category": "Spices & Condiments",
+      "aliases_ta": ["புளி", "பழைய புளி", "புதுப் புளி"],
+      "aliases_tanglish": ["puli", "pazhaya puli", "tamarind"],
+      "regional_notes": "Pazhaya puli (aged dark tamarind) is prized for Sambar and Rasam.",
+      "default_unit": "250g",
+      "typical_price_inr": 180,
+      "dishes": ["sambar", "rasam", "kulambu"],
+      "substitutes": []
+    },
+    {
+      "id": "item_mustard",
+      "canonical_en": "Mustard Seeds",
+      "canonical_ta": "கடுகு",
+      "category": "Spices & Condiments",
+      "aliases_ta": ["கடுகு", "சின்ன கடுகு"],
+      "aliases_tanglish": ["kadugu", "mustard", "mustard seeds"],
+      "regional_notes": "Essential for Tamil tempering (thalippu).",
+      "default_unit": "100g",
+      "typical_price_inr": 15,
+      "dishes": ["thalippu", "sambar", "rasam", "coconut_chutney"],
+      "substitutes": []
+    },
+    {
+      "id": "item_fenugreek",
+      "canonical_en": "Fenugreek Seeds",
+      "canonical_ta": "வெந்தயம்",
+      "category": "Spices & Condiments",
+      "aliases_ta": ["வெந்தயம்"],
+      "aliases_tanglish": ["vendhayam", "vendayam", "menthayam", "fenugreek", "methi"],
+      "regional_notes": "Added to Idli/Dosa batter and Kara Kulambu.",
+      "default_unit": "100g",
+      "typical_price_inr": 20,
+      "dishes": ["idli_dosa", "kulambu"],
+      "substitutes": []
+    },
+    {
+      "id": "item_cumin",
+      "canonical_en": "Cumin Seeds",
+      "canonical_ta": "சீரகம்",
+      "category": "Spices & Condiments",
+      "aliases_ta": ["சீரகம்"],
+      "aliases_tanglish": ["seeragam", "jeeragam", "jeera", "cumin"],
+      "regional_notes": "Key spice for Rasam and Ven Pongal.",
+      "default_unit": "100g",
+      "typical_price_inr": 45,
+      "dishes": ["rasam", "pongal"],
+      "substitutes": []
+    },
+    {
+      "id": "item_rock_salt",
+      "canonical_en": "Rock Salt / Crystal Salt",
+      "canonical_ta": "கல் உப்பு",
+      "category": "Essentials",
+      "aliases_ta": ["கல் உப்பு", "கல்லுப்பு", "உப்பு"],
+      "aliases_tanglish": ["kal uppu", "kalluppu", "uppu", "rock salt", "crystal salt"],
+      "regional_notes": "Most TN kitchens prefer Kal Uppu (sea crystal salt) for sambar/rasam/grinding.",
+      "default_unit": "packet",
+      "typical_price_inr": 20,
+      "dishes": ["sambar", "rasam", "idli_dosa"],
+      "substitutes": ["item_table_salt"]
+    },
+    {
+      "id": "item_table_salt",
+      "canonical_en": "Powdered Iodized Salt",
+      "canonical_ta": "தூள் உப்பு",
+      "category": "Essentials",
+      "aliases_ta": ["தூள் உப்பு", "பொடி உப்பு"],
+      "aliases_tanglish": ["thool uppu", "podi uppu", "table salt", "salt"],
+      "regional_notes": "Used for quick cooking and table use.",
+      "default_unit": "packet",
+      "typical_price_inr": 25,
+      "dishes": ["poriyal"],
+      "substitutes": ["item_rock_salt"]
+    },
+    {
+      "id": "item_shallots",
+      "canonical_en": "Shallots (Small Onion)",
+      "canonical_ta": "சின்ன வெங்காயம்",
+      "category": "Vegetables & Aromatics",
+      "aliases_ta": ["சின்ன வெங்காயம்", "சாம்பார் வெங்காயம்"],
+      "aliases_tanglish": ["chinna vengayam", "sambar vengayam", "small onion", "shallots"],
+      "regional_notes": "Signature aromatic for Tamil Sambar, Vathal Kulambu, and Chutney.",
+      "default_unit": "kg",
+      "typical_price_inr": 70,
+      "dishes": ["sambar", "kulambu"],
+      "substitutes": []
+    },
+    {
+      "id": "item_curry_leaves",
+      "canonical_en": "Curry Leaves",
+      "canonical_ta": "கறிவேப்பிலை",
+      "category": "Vegetables & Aromatics",
+      "aliases_ta": ["கறிவேப்பிலை", "கருவேப்பிலை"],
+      "aliases_tanglish": ["kariveppilai", "karuveppilai", "curry leaves"],
+      "regional_notes": "Often given as a small bunch (கட்டு) or complimentary 'kosuru' in local TN kirana shops.",
+      "default_unit": "bunch",
+      "typical_price_inr": 10,
+      "dishes": ["thalippu", "sambar", "rasam", "coconut_chutney"],
+      "substitutes": []
+    },
+    {
+      "id": "item_milk",
+      "canonical_en": "Milk",
+      "canonical_ta": "பால்",
+      "category": "Dairy",
+      "aliases_ta": ["பால்", "ஆவின் பால்", "பசும்பால்"],
+      "aliases_tanglish": ["paal", "aavin paal", "milk"],
+      "regional_notes": "Aavin (blue/green/orange packets) is the household standard across Tamil Nadu.",
+      "default_unit": "500ml",
+      "typical_price_inr": 25,
+      "dishes": ["tea", "coffee", "payasam"],
+      "substitutes": []
+    },
+    {
+      "id": "item_rava",
+      "canonical_en": "Semolina (Rava / Sooji)",
+      "canonical_ta": "ரவை",
+      "category": "Flour & Breakfast",
+      "aliases_ta": ["ரவை", "பாம்பே ரவை", "சம்பா ரவை"],
+      "aliases_tanglish": ["ravai", "rava", "bombay rava", "samba rava", "sooji"],
+      "regional_notes": "Used for Rava Upma, Rava Dosai, and Rava Kesari.",
+      "default_unit": "500g",
+      "typical_price_inr": 35,
+      "dishes": ["kesari", "upma"],
+      "substitutes": []
+    }
+  ],
+  "dishes": [
+    {
+      "id": "sambar",
+      "name_en": "Tamil Sambar",
+      "name_ta": "சாம்பார்",
+      "ingredients": ["item_toor_dal", "item_tamarind", "item_shallots", "item_mustard", "item_curry_leaves", "item_rock_salt"]
+    },
+    {
+      "id": "idli_dosa",
+      "name_en": "Idli / Dosa Batter",
+      "name_ta": "இட்லி / தோசை மாவு",
+      "ingredients": ["item_idli_rice", "item_urad_dal", "item_fenugreek", "item_rock_salt"]
+    },
+    {
+      "id": "pongal",
+      "name_en": "Pongal",
+      "name_ta": "பொங்கல்",
+      "ingredients": ["item_raw_rice", "item_moong_dal", "item_cumin", "item_jaggery"]
+    },
+    {
+      "id": "rasam",
+      "name_en": "Rasam",
+      "name_ta": "ரசம்",
+      "ingredients": ["item_toor_dal", "item_tamarind", "item_cumin", "item_mustard", "item_curry_leaves"]
+    },
+    {
+      "id": "peanut_chutney",
+      "name_en": "Peanut Chutney",
+      "name_ta": "வேர்க்கடலை சட்னி",
+      "ingredients": ["item_peanut", "item_mustard", "item_curry_leaves"]
+    },
+    {
+      "id": "coconut_chutney",
+      "name_en": "Coconut Chutney",
+      "name_ta": "தேங்காய் சட்னி",
+      "ingredients": ["item_roasted_gram", "item_mustard", "item_curry_leaves"]
+    },
+    {
+      "id": "coffee",
+      "name_en": "Filter Coffee",
+      "name_ta": "பில்டர் காபி",
+      "ingredients": ["item_milk", "item_sugar", "item_country_sugar"]
+    },
+    {
+      "id": "kesari",
+      "name_en": "Rava Kesari",
+      "name_ta": "ரவா கேசரி",
+      "ingredients": ["item_rava", "item_sugar"]
+    }
+  ]
+}
