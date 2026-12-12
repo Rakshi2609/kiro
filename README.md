@@ -1,16 +1,22 @@
-Workflow: A B2B FMCG distributor's daily order desk, where sales ops manually read Hinglish texts, Marathi/Hindi voice notes, handwritten chit photos, and PDF purchase orders on WhatsApp and retype them into Tally/ERP after checking stock and credit by hand.
-Input: Live WhatsApp messages (or simulator uploads) across 4 formats (text, `.ogg`/`.wav` voice note, handwritten chit `.jpg`/`.png`, and `.pdf` PO) in English, Hinglish, Hindi, and Marathi via an open-source NestJS Baileys gateway backed by PostgreSQL session storage.
-Action: A Context Gatekeeper Agent (`gemini-decision-1` + `pgvector`) decides whether to inject open thread history or start a fresh order chat; SIE transcribes/extracts/embeds/reranks messy item names into typed order JSON, enforces stock and buyer credit-limit rules, holds money-committing orders for human approval, checks every outgoing reply with SIE Guard, and sends the approved confirmation back on WhatsApp in the buyer's language.
-Proof: Live Next.js Command Center trace + automated 6-case evaluation (`scripts/run_demo_cases.py`) + `pytest` verifying 4 input formats, 4 languages, confidence-scored messy SKU matching, "ask instead of guessing" ambiguity handling, credit-limit rule holds, context gating, and SIE Guard enforcement.
+# Kiro OrderDesk
 
+Agentic B2B WhatsApp Distributor Copilot
+
+Digitizing unstructured WhatsApp orders into verified, SKU-matched, credit-checked transactions for FMCG distributors and kirana retailers across India.
+
+Built for Infer-a-Thon (Superlinked x GeekRoom - Track 1: Agentic Businesses in India).
 Superlinked has permission to republish this project as an example.
 
-# Kiro OrderDesk — Agentic B2B WhatsApp Distributor Copilot
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Backend: FastAPI](https://img.shields.io/badge/Backend-FastAPI-005571?logo=fastapi)](backend/)
+[![Frontend: Next.js](https://img.shields.io/badge/Frontend-Next.js-000000?logo=nextdotjs)](frontend/)
+[![Gateway: NestJS](https://img.shields.io/badge/Gateway-NestJS-E0234E?logo=nestjs)](whatsapp-gateway/)
+[![Python](https://img.shields.io/badge/Python-3.11-blue?logo=python)](backend/)
+[![Node.js](https://img.shields.io/badge/Node.js-18-green?logo=node.js)](whatsapp-gateway/)
 
+## The Mission
 
-Kiro OrderDesk turns unstructured B2B WhatsApp orders (Hinglish texts, Marathi/Hindi voice notes, handwritten kirana chit photos, and PDF purchase orders) into verified, SKU-matched, credit-checked transactions—with human-in-the-loop approval before any stock or ledger balance is committed.
-
----
+Millions of kirana shops and small FMCG distributors across India still run their order desks on paper chits, voice notes, and manual rekeying into Tally or Excel. Sales operations staff read Hinglish texts, Marathi and Hindi voice notes, handwritten purchase-order photos, and PDF bills on WhatsApp, then type everything by hand after checking stock and buyer credit over the phone. The process is slow, error-prone, and excludes small retailers from formal credit and inventory systems. Kiro OrderDesk closes that gap. It is an agentic B2B WhatsApp order desk that converts unstructured WhatsApp commerce into verified, structured transactions with human-in-the-loop approval before any stock or ledger balance is committed. Distributors get a Tally-ready back office while kirana buyers get a reliable ordering channel they already use every day in their own language.
 
 ## Live Screenshots
 
@@ -20,145 +26,147 @@ Kiro OrderDesk turns unstructured B2B WhatsApp orders (Hinglish texts, Marathi/H
 ### Order Desk Command Center (`/desk`)
 ![Order Desk 3-Pane Workspace](docs/screenshots/desk.png)
 
-### Daily Summary & EOD Operations (`/summary`)
+### Daily Summary and EOD Operations (`/summary`)
 ![Daily Summary Dashboard](docs/screenshots/summary.png)
 
-### Catalog, Credit & Purchase Bill Restock (`/ledger`)
+### Catalog, Credit, and Purchase Bill Restock (`/ledger`)
 ![Catalog, Credit Ledger and Restock](docs/screenshots/ledger.png)
 
-### WhatsApp Connect & Owner Alerts (`/settings`)
+### WhatsApp Connect and Owner Alerts (`/settings`)
 ![WhatsApp Settings and Owner Alerts](docs/screenshots/settings.png)
 
----
+## System Architecture
 
-## What Already Exists & What Kiro OrderDesk Handles Better
+```text
+                    WhatsApp Web / Baileys Gateway (NestJS, port 3001)
+                                   |
+        +--------------------------+--------------------------+
+        |                          |                          |
+  QR / Pairing           whatsapp_auth_sessions      WHATSAPP_ALLOWED_JIDS
+  Code Linking           (PostgreSQL + pgvector)      (safe-mode allowlist)
+        |                          |                          |
+        +--------------------------+--------------------------+
+                                   |
+                         Inbound: text, .ogg/.wav, .jpg/.png, .pdf
+                                   |
+                                   v
+                    +-----------------------------------+
+                    |   Python FastAPI Backend          |  port 8000
+                    |   (async SQLAlchemy / aiosqlite)  |
+                    +-----------------------------------+
+                                   |
+        +------------+-------------+-------------+------------+------------+
+        |            |             |             |            |            |
+ Context          SIE Pipeline   Gemini Vision   Order Agent  Credit /   Excel
+ Gatekeeper       (Whisper,      (Flash/Pro)     Services     Excel      Export
+ (gemini-decision-  Embeddings,   + Pillow EXIF   (auth, daily, (ledger,   (orders.csv,
+ 1) + pgvector     Reranking,    normalization   bills, match) reports)  purchase-bills.csv)
+ thread routing   Entity, Guard  for chit/bill   purchase    payment,   reports.xlsx
+ CONTINUE vs      extraction     extraction      bills       held_credit
+ NEW_CHAT                                                  unlock
+                                                           on payment
+        |            |             |             |            |            |
+        +------------+-------------+-------------+------------+------------+
+                                   |
+                         Outbound: multilingual replies on WhatsApp
+                                   |
+                                   v
+                    +-----------------------------------+
+                    |   Next.js Frontend (port 3000)    |
+                    |   App Router + Tailwind CSS       |
+                    |   /  /desk  /summary  /ledger     |
+                    |   /settings  /login               |
+                    +-----------------------------------+
+                                   |
+                         PWA: Manifest + Service Worker + Install button
+```
 
-| Existing Product | What It Handles | What Kiro OrderDesk Solves That It Doesn't |
-|---|---|---|
-| **Zoho Inventory / TallyPrime** | Clean structured invoices, GST ledger, stock accounting | Expects manual data entry; cannot parse Hinglish texts, Marathi voice notes, or photos of scratched kirana chits |
-| **Interakt / Wati / Bikayi** | Template WhatsApp broadcasts & rigid button-menu catalogues | Breaks on free-form mixed-language orders (`"Maggi 12 wala box"`), lacks confidence-gated SKU matching, credit-rule holds, and thread context gating |
+### Architecture Components
 
----
+The whatsapp-gateway is built with NestJS and the @whiskeysockets/baileys library. It connects directly to WhatsApp Web through a QR Code or an 8-digit Pairing Code using Linked Devices. The gateway handles automatic restartRequired reconnects and resolves remote JID identifiers. Cryptographic WhatsApp session state, including credentials and Signal keys stored through BufferJSON, persists inside the backend database in the whatsapp_auth_sessions table while private keys are redacted in inspection previews. Inbound text, voice notes, images, and PDFs are captured and approved multilingual replies are sent back to WhatsApp through the WHATSAPP_ALLOWED_JIDS safe-mode allowlist.
 
-## Key Features & Safeguards
+The backend runs on Python FastAPI with async SQLAlchemy and aiosqlite. The SIE pipeline provides audio transcription through openai/whisper-large-v3-turbo, embeddings through Qwen/Qwen3-Embedding-4B, cross-encoder reranking through Qwen/Qwen3-Reranker-0.6B, entity extraction through fastino/gliner2-large-v1, and safety guardrails through Qwen/Qwen3Guard-Gen-4B. The Context Gatekeeper uses gemini-decision-1 with a gemini-3.5-flash-lite fallback for thread routing, and gemini-3.5-flash together with gemini-2.5-pro plus Pillow EXIF normalization handles chit and bill vision. Dual storage supports PostgreSQL with pgvector through Docker Compose or zero-config SQLite with local cosine vectors out of the box. DEMO_FALLBACK_MODE=true enables deterministic offline fallback when API keys are unset, and AUTO_SEED_DEMO_DATA=false keeps live WhatsApp workspaces clean while still seeding the 108-SKU catalog.
 
-- **Multimodal & Multilingual Ingestion (4 Formats · 4 Languages):**
-  - Processes WhatsApp **Text**, **Voice Notes** (`.ogg` Opus / `.m4a` converted via GStreamer/`ffmpeg` to 16kHz mono WAV for SIE `openai/whisper-large-v3-turbo`), **Handwritten Chit Photos** (EXIF-normalized via Pillow + Gemini Flash/Pro vision), and **PDF Purchase Orders** (`pypdf`) across **English, Hinglish, Hindi, and Marathi**.
-- **Context Gatekeeper Agent (`gemini-decision-1`):**
-  - Evaluates each inbound message against open thread summaries and vector similarity to decide `CONTINUE_THREAD` (follow-up edits like `"Ok make it 2 boxes only"`) vs. `NEW_CHAT` (preventing stale order leakage).
-- **108-SKU Catalog, SIE Reranking & No-Guessing Threshold:**
-  - Seeds **108 priced Indian FMCG SKUs** aligned with `Qwen/Qwen3-Embedding-4B` document vectors, combined with fuzzy typo/pack recall (`"aanta"` → `"atta"`), `fastino/gliner2-large-v1`, and `Qwen/Qwen3-Reranker-0.6B`. Ambiguous requests (below `0.58` confidence or `0.06` margin) prompt clarification with candidate prices instead of guessing wrong SKUs.
-- **Order Lifecycle (`Confirmed → Dispatched → Delivered`) & WhatsApp Auto-Reply:**
-  - Supports toggling live WhatsApp auto-reply (`app_settings.auto_reply_whatsapp`) across incoming messages, simulations, and DB-backed demo cases, followed by one-click human approval (**Confirm Order**), dispatch updates with vehicle/ETA notes (**Confirm Dispatch**), and delivery receipts (**Mark Delivered**) pushed back to the buyer on WhatsApp.
-- **SIE Guard & Customer Stockout Shield:**
-  - Verifies every outgoing reply with `Qwen/Qwen3Guard-Gen-4B` plus policy rules that keep stockout/shortage alerts internal for the distributor owner and block false confirmations on credit-held or rejected orders.
-- **Guest Demo + Multi-Tenant Distributor Accounts (WhatsApp OTP):**
-  - Preserves the pre-seeded **Guest Demo** workspace untouched (`owner_user_id = NULL`), while `/login` lets new distributors register with their name, business name, and WhatsApp number, receive a 6-digit OTP from the connected WhatsApp gateway, link their own WhatsApp session in `/settings`, and manage their own catalog (`/ledger` — add products, edit sell prices, delete, or load a starter catalog).
-- **Categorized WhatsApp Catalog Browser & Unlisted Item Guard:**
-  - Buyers asking `"Share me catalog"` receive a category-grouped overview and can reply with any category (e.g., `Biscuits`, `Instant Noodles`) to browse items and prices; unlisted items (below `0.25` confidence) clearly report unavailability instead of guessing unrelated SKUs.
-- **Date-Range Excel (`.xlsx`) Profit Reports & Owner WhatsApp Delivery:**
-  - Export multi-sheet `.xlsx` workbooks (`Products Sold`, `Orders`, `Daily Summary`, `Weekly Summary`, `Monthly Summary`) filtered by `From` / `To` date range with cost price, net profit, and margin %, or send the `.xlsx` report directly to the owner on WhatsApp from `/summary`.
-- **Installable PWA:**
-  - Includes Web App Manifest (`manifest.webmanifest`), Service Worker (`sw.js`), app icons, and a visible **Install App** button across desktop and mobile.
-- **Credit Holds & Buyer Payment Release:**
-  - Enforces `credit_limit - outstanding_balance` rules (`held_credit` status with rupee math explanation). Recording a payment in `/ledger` (`POST /api/v1/customers/{id}/payment`) automatically reduces outstanding balance and unlocks eligible held orders.
-- **Purchase Bill Analyzer & Margin Estimator:**
-  - Upload supplier bills (PDF, photo, or pasted text) to auto-match SKUs, edit qty/unit cost inline, estimate gross margin, and increment catalog stock in one click.
-- **Demand-Driven Owner Alerts & EOD Digest:**
-  - Tracks 7-day buyer demand velocity alongside low-stock SKUs to suggest reorder quantities and estimated procurement costs, with one-click WhatsApp EOD digest and alert dispatch.
-- **Tally / Excel-Ready CSV Exports:**
-  - Export approved orders (`/api/v1/export/orders.csv`) and committed purchase bills (`/api/v1/export/purchase-bills.csv`).
-- **7-Entry Pagination & Responsive Operator UI:**
-  - Paginated (7 entries per page) across `/desk` buyer threads, `/summary` inbound feed & top SKUs, and `/ledger` SKU catalog.
+The frontend is built with Next.js App Router and Tailwind CSS. The Overview page displays a Vanta.js Waves hero with live telemetry, a System Flow diagram, an interactive WhatsApp-to-Order preview workbench, a 6-case evaluation matrix, and an auto-advancing 5-stage runtime pipeline. The Order Desk is a 3-pane Command Center with paginated buyer threads, a Demo Scenarios runner, a Context Gatekeeper trace bar, Order Review and Raw JSON tabs, and a fulfillment confirmation dock. The Daily Summary page is an operations cockpit with an Owner WhatsApp EOD Digest, revenue and order-mix KPIs, telemetry bars, a paginated inbound feed, top requested SKUs, Pending Actions and Holds tabs, demand-driven stock and credit alerts, and Orders CSV export. The ledger page provides Upload Purchase Bill and Estimate Cost, a paginated searchable SKU catalog, a buyer credit ledger with Record Payment settlement, and internal Stock and Demand Alerts. The settings page handles WhatsApp linking, redacted DB Session Vault inspection, an Auto-Reply toggle, Safe Mode allowlist, and Owner WhatsApp Alerts configuration.
 
----
+The video pipeline uses Remotion, Playwright, and Edge-TTS. It converts a scenes.json narration script into voice audio, subtitles, and timeline data, captures live browser footage across all five routes, and renders a 1920 by 1080 demo video at 30 frames per second.
 
-## Architecture
+## Technical Foundation
 
-1. **`whatsapp-gateway/` (NestJS + `@whiskeysockets/baileys` `^7.1.1`)**
-   - Connects directly to WhatsApp Web via **QR Code** or **8-digit Pairing Code** (`Linked Devices`) with automatic `515` (`restartRequired`) reconnects and `@lid` / `remoteJidAlt` resolution.
-   - Persists cryptographic WhatsApp session state (`creds` + Signal keys using `BufferJSON`) inside the backend database (`whatsapp_auth_sessions`), while redacting private keys in inspection previews.
-   - Captures inbound text, voice notes, images, and PDFs and sends approved/dispatched multilingual replies back to WhatsApp (protected by `WHATSAPP_ALLOWED_JIDS` safe-mode allowlist).
+The system processes unstructured WhatsApp orders across four formats and four languages. It handles WhatsApp text, voice notes converted through GStreamer and ffmpeg to 16 kHz mono WAV for Whisper transcription, handwritten chit photos normalized through Pillow and analyzed with Gemini Flash or Pro vision, and PDF purchase orders parsed with pypdf. Supported languages include English, Hinglish, Hindi, and Marathi.
 
-2. **`backend/` (Python FastAPI + SIE + Gemini)**
-   - **SIE (`sie-sdk` / `api.superlinked.com`):** Audio transcription (`openai/whisper-large-v3-turbo`), embeddings (`Qwen/Qwen3-Embedding-4B`), cross-encoder reranking (`Qwen/Qwen3-Reranker-0.6B`), entity extraction (`fastino/gliner2-large-v1`), and safety guardrails (`Qwen/Qwen3Guard-Gen-4B`).
-   - **Context Gatekeeper & Multimodal Vision:** `gemini-decision-1` (with `gemini-3.5-flash-lite` fallback) for thread routing, and `gemini-3.5-flash` / `gemini-2.5-pro` + Pillow EXIF normalization for chit/bill vision.
-   - **Dual Storage:** Runs on **PostgreSQL + `pgvector`** via Docker Compose or **zero-config SQLite + local cosine vectors** out of the box (`DEMO_FALLBACK_MODE=true` supported when API keys are unset; `AUTO_SEED_DEMO_DATA=false` keeps live WhatsApp workspaces clean while still seeding the 108-SKU catalog).
+A Context Gatekeeper Agent evaluates each inbound message against open thread summaries and vector similarity to decide whether to continue an existing thread or start a fresh chat. This prevents stale order leakage when buyers send follow-up edits such as changing a quantity. The catalog contains 108 priced Indian FMCG SKUs aligned with Qwen/Qwen3-Embedding-4B document vectors. The system combines fuzzy typo and pack recall, entity extraction, and cross-encoder reranking to resolve messy item names. Ambiguous requests below the 0.58 confidence threshold or 0.06 margin trigger clarification prompts with candidate prices and SKU options instead of guessing wrong items.
 
-3. **`frontend/` (Next.js App Router + Tailwind CSS)**
-   - **`/` (Overview):** Full-bleed Vanta.js Waves hero with live telemetry, System Flow diagram, interactive WhatsApp-to-Order preview workbench, 6-case evaluation matrix, auto-advancing 5-stage runtime pipeline, and operational safeguards.
-   - **`/desk` (Order Desk):** 3-pane Command Center with paginated buyer threads (7 per page), compact Demo Scenarios runner, Context Gatekeeper & collapsible trace bar, `Order Review | Raw JSON` tabs, fulfillment confirmation/dispatch/delivery dock, and floating toast notifications.
-   - **`/summary` (Daily Summary):** Asymmetric operations cockpit with Owner WhatsApp EOD Digest, revenue & order-mix KPIs, proportional format/language telemetry bars, paginated inbound feed, top requested SKUs, tabbed/paginated Pending Actions & Holds, demand-driven stock & credit alerts, and Orders CSV export.
-   - **`/ledger` (Catalog, Credit & Restock):** Asymmetric 7/5 workspace with **Upload Purchase Bill & Estimate Cost**, paginated searchable 108-SKU catalog (7 per page), buyer credit ledger with **Record Payment** settlement, and internal **Stock & Demand Alerts**.
-   - **`/settings` (WhatsApp Connect & Owner Alerts):** QR Code / 8-digit Pairing Code WhatsApp linking, redacted DB Session Vault inspection, Auto-Reply toggle, Safe Mode allowlist, and Owner WhatsApp Alerts configuration.
+Every outgoing reply passes through Qwen/Qwen3Guard-Gen-4B plus policy rules. Stockout and shortage alerts remain internal to the distributor owner, and false confirmations on credit-held or rejected orders are blocked. Credit limits are enforced through credit_limit minus outstanding_balance logic with held_credit status and rupee math explanations. Recording a payment automatically reduces outstanding balance and unlocks eligible held orders.
 
-4. **`video/` (Remotion + Playwright + Edge-TTS Demo Video Pipeline)**
-   - End-to-end automated video workflow: [`scenes.json`](video/scenes.json) narration script → [`generate_voice.mjs`](video/generate_voice.mjs) (`audio/*.mp3` + `subtitles.srt` + `timeline.json`) → [`record_ui.mjs`](video/record_ui.mjs) live browser captures across all 5 routes → Remotion render ([`video/kiro-orderdesk-demo.mp4`](video/kiro-orderdesk-demo.mp4), `1920×1080` @ 30fps).
+## Key Features
 
----
+Multimodal and multilingual ingestion lets distributors receive orders in whatever format buyers prefer, whether that is a quick text, a voice note recorded on the way to the market, a photo of a handwritten chit, or a PDF purchase order. The no-guessing threshold ensures that ambiguous requests never result in incorrect shipments. Instead, the system asks for clarification with candidate SKUs and prices.
+
+The order lifecycle moves from Confirmed to Dispatched to Delivered with human approval at each money-committing step. WhatsApp auto-reply can be toggled across incoming messages, simulations, and database-backed demo cases. Dispatch updates include vehicle and ETA notes, and delivery receipts are pushed back to buyers on WhatsApp.
+
+Multi-tenant distributor accounts are created through WhatsApp OTP verification. New distributors register with their name, business name, and WhatsApp number, receive a 6-digit OTP from the connected gateway, link their own WhatsApp session in settings, and manage their own catalog in the ledger. A pre-seeded Guest Demo workspace remains untouched for demonstration purposes.
+
+The categorized WhatsApp catalog browser sends buyers a category-grouped overview when they request a catalog. Buyers can reply with any category such as Biscuits or Instant Noodles to browse items and prices. Unlisted items below the 0.25 confidence threshold clearly report unavailability instead of guessing unrelated SKUs.
+
+Date-range Excel reports generate multi-sheet workbooks covering Products Sold, Orders, Daily Summary, Weekly Summary, and Monthly Summary. These are filtered by From and To date ranges and include cost price, net profit, and margin percent. Reports can be sent directly to the owner on WhatsApp from the summary page.
+
+The installable PWA includes a Web App Manifest, Service Worker, app icons, and a visible Install App button across desktop and mobile. Tally-ready CSV exports are available for approved orders and committed purchase bills. Seven-entry pagination keeps the operator UI responsive across buyer threads, inbound feeds, and the SKU catalog.
+
+## Data Model
+
+The whatsapp_auth_sessions table stores cryptographic WhatsApp session state including credentials and Signal keys through BufferJSON, with private keys redacted in previews. The customers table tracks buyer profiles, credit limits, outstanding balances, and held_credit status. The catalog contains 108 seeded FMCG SKUs with sell price, cost price, unit, category, and stock quantity. Orders carry headers with status values including pending_approval, confirmed, dispatched, delivered, rejected, and held_credit, along with buyer, total, currency, and rupee math. Order lines hold matched SKUs, quantities, unit costs, sell prices, and line totals. Payment records reduce outstanding balances and unlock held orders. Purchase bills store supplier bills with auto-matched SKUs, inline quantity and unit cost edits, and gross margin estimates. App settings manage per-tenant configuration including auto-reply, Safe Mode allowlist, and owner alerts.
+
+## API Reference
+
+The backend exposes REST endpoints for authentication, order management, customer credit, catalog administration, purchase bills, exports, and WhatsApp gateway configuration. Authentication handles distributor registration with WhatsApp OTP and 6-digit OTP verification. Order endpoints ingest WhatsApp messages into typed order JSON and support confirm, dispatch, and deliver actions. Customer endpoints manage the credit ledger, payment recording, and held order release. Catalog endpoints support product creation, price editing, and deletion. Purchase bill endpoints handle uploads, SKU matching, and stock incrementing. Export endpoints serve orders CSV, purchase bills CSV, and date-range Excel profit reports. WhatsApp gateway endpoints manage QR and pairing code linking, session vault inspection, and settings for safe mode, auto-reply, and owner alerts.
 
 ## Automated 6-Case Verification Suite
 
-Both `pytest` and `scripts/run_demo_cases.py` verify these 6 end-to-end scenarios:
-
-1. `case1_hinglish_text` — Messy Hinglish WhatsApp text → SKU match (`MAG-70G-12`, `TATA-SALT-1KG`) → `pending_approval`
-2. `case2_marathi_voice` — Marathi `.wav` voice note → Whisper transcription → Marathi reply + `SIE Guard PASS`
-3. `case3_chit_photo` — Handwritten kirana chit `.png` → Gemini Vision extraction → multi-SKU line totals
-4. `case4_unclear_ask` — Ambiguous request (`"Naya order: 20 atta aur 5 cold drink bhej do"`) → confidence `< 0.58` → asks clarification with SKU options & prices instead of guessing
-5. `case5_pdf_credit_hold` — B2B `.pdf` PO exceeding available credit → `held_credit` with rupee math explanation
-6. `case6_context_followup` — Follow-up edit vs. fresh order → Context Gatekeeper `CONTINUE_THREAD` vs. `NEW_CHAT`
-
----
+Both pytest and scripts/run_demo_cases.py verify six end-to-end scenarios. The first case processes messy Hinglish WhatsApp text into SKU matches for MAG-70G-12 and TATA-SALT-1KG and moves to pending_approval. The second case transcribes a Marathi voice note through Whisper and replies in Marathi with SIE Guard PASS. The third case extracts multiple SKU line totals from a handwritten kirana chit photo using Gemini Vision. The fourth case handles an ambiguous request below the 0.58 confidence threshold by asking for clarification with SKU options and prices instead of guessing. The fifth case places a PDF purchase order that exceeds available credit and returns held_credit with rupee math explanation. The sixth case distinguishes follow-up edits from fresh orders through Context Gatekeeper CONTINUE_THREAD versus NEW_CHAT decisions.
 
 ## Quickstart
 
-### 1. Environment & Optional PostgreSQL + `pgvector`
-```bash
-cp .env.example .env
-# Fill in SIE_API_KEY and GEMINI_API_KEY in .env
-# Optional: DEMO_FALLBACK_MODE=true runs deterministic offline fallback when keys are unset
-docker compose up -d postgres
-```
-*(Skip `docker compose` to use the zero-config SQLite + local vector default in `.env.example`.)*
+### Prerequisites
 
-### 2. Start Python FastAPI Backend (`http://localhost:8000`)
-```bash
-cd backend
-uv sync
-uv run python -m app.db.seed
-uv run uvicorn app.main:app --reload --port 8000
-```
+Python 3.11 with uv, Node.js 18 with npm, and Docker optional for PostgreSQL plus pgvector.
 
-### 3. Start NestJS WhatsApp Gateway (`http://localhost:3001`)
-```bash
-cd whatsapp-gateway
-npm install
-npm run start:dev
-```
+### Step 1 Environment and Optional PostgreSQL plus pgvector
 
-### 4. Start Next.js Frontend (`http://localhost:3000`)
-```bash
-cd frontend
-npm install
-npm run dev
-```
+Copy .env.example to .env. Fill in SIE_API_KEY and GEMINI_API_KEY in .env. Optional DEMO_FALLBACK_MODE=true runs deterministic offline fallback when keys are unset. Run docker compose up -d postgres. Skip docker compose to use the zero-config SQLite plus local vector default in .env.example.
 
-Open `http://localhost:3000` (or your configured frontend port) for Overview, `/desk` for the Order Desk Command Center, `/summary` for Daily Summary, `/ledger` for Catalog, Credit & Purchase Bill Restock, and `/settings` to connect WhatsApp and configure Owner Alerts.
+### Step 2 Start Python FastAPI Backend
 
-### 5. Run Automated Tests & Demo Suite
-```bash
-cd backend
-DATABASE_URL="sqlite+aiosqlite:///./test_verify.db" uv run pytest tests/ -v
-uv run python scripts/run_demo_cases.py
-```
+Change to the backend directory. Run uv sync. Run uv run python -m app.db.seed. Run uv run uvicorn app.main:app --reload --port 8000. The backend runs on port 8000.
 
-### 6. Start All Services Together
-```bash
-./start-dev.sh
-```
+### Step 3 Start NestJS WhatsApp Gateway
 
----
+Change to the whatsapp-gateway directory. Run npm install. Run npm run start:dev. The gateway runs on port 3001.
+
+### Step 4 Start Next.js Frontend
+
+Change to the frontend directory. Run npm install. Run npm run dev. The frontend runs on port 3000. Open http://localhost:3000 for Overview, /desk for the Order Desk Command Center, /summary for Daily Summary, /ledger for Catalog, Credit and Purchase Bill Restock, and /settings to connect WhatsApp and configure Owner Alerts.
+
+### Step 5 Run Automated Tests and Demo Suite
+
+Change to the backend directory. Run DATABASE_URL="sqlite+aiosqlite:///./test_verify.db" uv run pytest tests/ -v. Run uv run python scripts/run_demo_cases.py.
+
+### Step 6 Start All Services Together
+
+Run ./start-dev.sh to launch all services at once.
+
+## Project Structure
+
+The kiro repository contains backend for Python FastAPI plus SIE and Gemini, frontend for Next.js App Router plus Tailwind CSS, whatsapp-gateway for NestJS plus Baileys, video for Remotion plus Playwright plus Edge-TTS demo pipeline, docs for screenshots, dotenv example, docker compose, start-dev script, and license.
+
+## Security and Safeguards
+
+WhatsApp session private keys are redacted in DB Session Vault inspection previews. Outgoing replies are validated by Qwen/Qwen3Guard-Gen-4B before delivery. The WHATSAPP_ALLOWED_JIDS safe-mode allowlist restricts outbound messaging. Stockout and shortage alerts stay internal to the distributor owner. Credit-held and rejected orders are blocked from false confirmation. Multi-tenant isolation uses owner_user_id with the Guest Demo preserved untouched. Unlisted items below the 0.25 confidence threshold report unavailability instead of guessing.
+
+## Social Impact
+
+Kiro OrderDesk is built for the last mile of Indian B2B commerce. For FMCG distributors, it removes manual rekeying, reduces mis-picks, stops credit leakage, and gives a real-time view of stock, credit, and demand. For kirana and small retailers, it lets them order by WhatsApp in their own language and format with confirmation and delivery tracking they can trust. For financial inclusion, credit-limit enforcement and payment-linked order release bring informal bookkeeping into a structured, auditable system. For the distributor owner, demand-driven alerts, EOD digests, and date-range profit reports replace guesswork with data-backed purchasing.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT - see LICENSE.
